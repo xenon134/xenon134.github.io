@@ -1,0 +1,888 @@
+<html>
+
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <link rel="icon" href="https://i.ibb.co/F3CwbvT/notepad-Favicon.png" type="image/png"/>
+        <title>Logs</title>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+    </head>
+
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+        }
+        body {
+            background-color: #121212;
+            display: flex;
+            flex-direction: column;
+        }
+        .footer-scroll {
+            flex: 0 0 auto;
+            overflow-x: auto;
+            overflow-y: hidden;
+        }
+        .tab-bar {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 6px;
+            padding: 6px 6px;
+            align-items: center;
+        }
+        .tab-bar button {
+            flex: 0 0 auto;
+            background: transparent;
+            border: 1px solid #2a2a2a;
+            padding: 8px 12px;
+            font-family: Courier;
+            font-size: 13px;
+            cursor: pointer;
+            white-space: nowrap;
+            max-width: 220px;
+            text-overflow: ellipsis;
+            overflow: hidden;
+        }
+        .tab-bar button.active {
+            color: white;
+            background-color: #1a1a1a;
+        }
+        .tab-bar button.add-tab {
+            flex: 0 0 auto;
+        }
+        .month-bar {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 6px;
+            padding: 0 6px 6px;
+            align-items: center;
+        }
+        .month-bar .month-cell {
+            flex: 0 0 auto;
+            background: transparent;
+            border: 1px solid #2a2a2a;
+            padding: 8px 12px;
+            font-family: Courier;
+            font-size: 13px;
+            cursor: default;
+            white-space: nowrap;
+            text-align: center;
+            box-sizing: border-box;
+            overflow: visible;
+        }
+        textarea {
+            background-color: #121212;
+            color: white;
+            font-family: Courier;
+            font-size: 15;
+            resize: none;
+            width: 100%;
+            flex: 1 1 auto;
+            outline: none;
+            border: 0;
+            padding: 8px;
+            box-sizing: border-box;
+        }
+        #loginOverlay {
+            position: fixed;
+            inset: 0;
+            background-color: #121212;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+        }
+        #loginOverlay .login-box {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-width: 240px;
+        }
+        #loginOverlay .login-title {
+            color: white;
+            font-family: Courier;
+            font-size: 18px;
+            text-align: center;
+            margin-bottom: 6px;
+        }
+        #loginOverlay input {
+            background-color: #1a1a1a;
+            color: white;
+            border: 1px solid #2a2a2a;
+            padding: 8px 12px;
+            font-family: Courier;
+            font-size: 14px;
+            outline: none;
+        }
+        #loginOverlay button {
+            background-color: #1a1a1a;
+            color: white;
+            border: 1px solid #2a2a2a;
+            padding: 8px 12px;
+            font-family: Courier;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        #loginOverlay button:hover {
+            background-color: #2a2a2a;
+        }
+        #loginError {
+            color: #ff6666;
+            font-family: Courier;
+            font-size: 13px;
+            min-height: 16px;
+            text-align: center;
+        }
+        #statusBar {
+            flex: 0 0 auto;
+            padding: 6px 8px;
+            font-family: Courier;
+            font-size: 13px;
+            color: #ff6666;
+            border-bottom: 1px solid #2a2a2a;
+        }
+        #draftBar {
+            flex: 0 0 auto;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            padding: 6px 8px;
+            font-family: Courier;
+            font-size: 13px;
+            color: #ffaa66;
+            border-bottom: 1px solid #2a2a2a;
+        }
+        #draftBar button {
+            background: transparent;
+            color: inherit;
+            border: 1px solid #2a2a2a;
+            padding: 4px 10px;
+            font-family: Courier;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        #draftBar button:hover {
+            background-color: #1a1a1a;
+        }
+    </style>
+
+    <body>
+        <textarea autofocus="true"></textarea>
+        <div id="statusBar" hidden></div>
+        <div id="draftBar" hidden></div>
+        <div class="footer-scroll">
+            <div class="tab-bar" id="tabBar"></div>
+            <div class="month-bar" id="monthBar"></div>
+        </div>
+        <div id="loginOverlay">
+            <div class="login-box">
+                <div class="login-title">Logs</div>
+                <input id="loginUser" type="text" placeholder="Username" autocomplete="username" />
+                <input id="loginPass" type="password" placeholder="Password" autocomplete="current-password" />
+                <div id="loginError"></div>
+                <button id="loginBtn" type="button">Log in</button>
+            </div>
+        </div>
+    </body>
+
+    <script type="text/javascript">
+        const isLightMode = window.matchMedia('(prefers-color-scheme: light)').matches;
+
+        if (isLightMode) {
+            const textarea = document.querySelector('textarea');
+            const body = document.body;
+            const tabBar = document.querySelector('.tab-bar');
+            const monthBar = document.querySelector('.month-bar');
+            const statusBar = document.getElementById('statusBar');
+            const draftBar = document.getElementById('draftBar');
+
+            if (textarea) {
+                textarea.style.backgroundColor = 'white';
+                textarea.style.color = 'black';
+            }
+
+            if (body) {
+                body.style.backgroundColor = 'white';
+            }
+
+            if (tabBar) {
+                tabBar.style.backgroundColor = 'white';
+            }
+
+            if (monthBar) {
+                monthBar.style.backgroundColor = 'white';
+            }
+
+            if (statusBar) {
+                statusBar.style.backgroundColor = 'white';
+            }
+
+            if (draftBar) {
+                draftBar.style.backgroundColor = 'white';
+            }
+        }
+    </script>
+
+    <script>
+        const textarea = document.getElementsByTagName('textarea')[0];
+        const tabBar = document.getElementById('tabBar');
+        const monthBar = document.getElementById('monthBar');
+        const statusBar = document.getElementById('statusBar');
+
+        const API_BASE = "/db/api/records/v1/logshabit";
+        const AUTH_BASE = "/db/api/auth/v1";
+        const TOKEN_REFRESH_SKEW_MS = 45 * 60 * 1000;
+        const START_DATE = "2026-06-17";
+        const EPOCH_DAY = 86400000;
+        const TAB_GAP = 6;
+        const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        const DRAFT_KEY = "logshabit_draft";
+        const AUTOSAVE_ENTER_MS = 1000;
+        const AUTOSAVE_KEY_MS = 10000;
+        const AUTOSAVE_MIN_GAP_MS = 1500;
+        const AUTOSAVE_RETRY_MS = 15000;
+
+        let keypass = localStorage.getItem("keypass");
+        let username = localStorage.getItem("tb_username") || "";
+
+        function showStatus(message) {
+            statusBar.textContent = message;
+            statusBar.hidden = false;
+        }
+
+        function clearStatus() {
+            statusBar.textContent = '';
+            statusBar.hidden = true;
+        }
+
+        function showDraftPrompt(message, onRestore, onDiscard) {
+            if (!draftBar) return;
+            draftBar.innerHTML = '';
+            const label = document.createElement('span');
+            label.textContent = message;
+            draftBar.appendChild(label);
+            const restoreButton = document.createElement('button');
+            restoreButton.type = 'button';
+            restoreButton.textContent = 'Restore';
+            restoreButton.addEventListener('click', () => {
+                hideDraftPrompt();
+                onRestore();
+            });
+            const discardButton = document.createElement('button');
+            discardButton.type = 'button';
+            discardButton.textContent = 'Discard';
+            discardButton.addEventListener('click', () => {
+                hideDraftPrompt();
+                onDiscard();
+            });
+            draftBar.appendChild(restoreButton);
+            draftBar.appendChild(discardButton);
+            draftBar.hidden = false;
+        }
+
+        function hideDraftPrompt() {
+            if (!draftBar) return;
+            draftBar.innerHTML = '';
+            draftBar.hidden = true;
+        }
+
+        function readDraft() {
+            try {
+                const raw = localStorage.getItem(DRAFT_KEY);
+                if (!raw) return null;
+                const draft = JSON.parse(raw);
+                if (!draft || typeof draft.savedAt !== 'number' || !draft.entries) return null;
+                if (draft.owner && username && draft.owner !== username) return null;
+                return draft;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function writeDraft() {
+            const entries = {};
+            for (const tab of tabs) {
+                if (tab.dirty) entries[tab.date] = { text: tab.text };
+            }
+            try {
+                if (Object.keys(entries).length === 0) {
+                    localStorage.removeItem(DRAFT_KEY);
+                    return;
+                }
+                localStorage.setItem(DRAFT_KEY, JSON.stringify({
+                    entries: entries,
+                    activeTabIndex: activeTabIndex,
+                    owner: username,
+                    savedAt: Date.now()
+                }));
+            } catch (e) {
+            }
+        }
+
+        function clearDraft() {
+            try {
+                localStorage.removeItem(DRAFT_KEY);
+            } catch (e) {
+            }
+        }
+
+        function setEditorEditable(editable) {
+            textarea.readOnly = !editable;
+        }
+
+        function getAuthToken() { return localStorage.getItem("tb_auth_token"); }
+        function getRefreshToken() { return localStorage.getItem("tb_refresh_token"); }
+        function getTokenIssuedAt() { return Number(localStorage.getItem("tb_token_issued_at") || 0); }
+
+        function storeSession(auth_token, refresh_token) {
+            localStorage.setItem("tb_auth_token", auth_token);
+            if (refresh_token) localStorage.setItem("tb_refresh_token", refresh_token);
+            localStorage.setItem("tb_token_issued_at", String(Date.now()));
+        }
+
+        function clearSession() {
+            localStorage.removeItem("tb_auth_token");
+            localStorage.removeItem("tb_refresh_token");
+            localStorage.removeItem("tb_token_issued_at");
+        }
+
+        async function refreshAuthToken() {
+            const refresh_token = getRefreshToken();
+            if (!refresh_token) return false;
+            try {
+                const response = await fetch(`${AUTH_BASE}/refresh`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ refresh_token: refresh_token })
+                });
+                if (!response.ok) return false;
+                const data = await response.json();
+                if (!data.auth_token) return false;
+                storeSession(data.auth_token, null);
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        async function ensureFreshToken() {
+            if (!getAuthToken()) return false;
+            if (Date.now() - getTokenIssuedAt() > TOKEN_REFRESH_SKEW_MS) {
+                return await refreshAuthToken();
+            }
+            return true;
+        }
+
+        async function apiFetch(url, options) {
+            options = options || {};
+            options.headers = Object.assign({}, options.headers, { "Authorization": "Bearer " + getAuthToken() });
+            let response = await fetch(url, options);
+            if (response.status === 401 && !options.keepalive) {
+                if (await refreshAuthToken()) {
+                    options.headers["Authorization"] = "Bearer " + getAuthToken();
+                    response = await fetch(url, options);
+                }
+            }
+            return response;
+        }
+
+        let loginPromise = null;
+        let loginResolve = null;
+
+        function showLogin() {
+            if (loginPromise) return loginPromise;
+            loginPromise = new Promise((resolve) => {
+                loginResolve = resolve;
+                document.getElementById('loginError').textContent = '';
+                document.getElementById('loginOverlay').style.display = 'flex';
+                setTimeout(() => document.getElementById('loginUser').focus(), 0);
+            });
+            return loginPromise;
+        }
+
+        function hideLogin() {
+            document.getElementById('loginOverlay').style.display = 'none';
+            if (loginResolve) {
+                const resolve = loginResolve;
+                loginResolve = null;
+                loginPromise = null;
+                resolve();
+            }
+        }
+
+        async function doLogin() {
+            const user = document.getElementById('loginUser').value.trim();
+            const password = document.getElementById('loginPass').value;
+            const errorEl = document.getElementById('loginError');
+            errorEl.textContent = '';
+            if (!user || !password) {
+                errorEl.textContent = 'Enter username and password';
+                return;
+            }
+            try {
+                const response = await fetch(`${AUTH_BASE}/login`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ username: user, password: password })
+                });
+                if (!response.ok) {
+                    errorEl.textContent = response.status === 401 ? 'Wrong username or password' : `Login failed (${response.status})`;
+                    return;
+                }
+                const data = await response.json();
+                if (!data.auth_token) {
+                    errorEl.textContent = 'Login failed';
+                    return;
+                }
+                storeSession(data.auth_token, data.refresh_token);
+                // The journal password doubles as the login password.
+                keypass = password;
+                username = user;
+                localStorage.setItem("keypass", keypass);
+                localStorage.setItem("tb_username", username);
+                document.getElementById('loginPass').value = '';
+                hideLogin();
+            } catch (e) {
+                errorEl.textContent = 'Cannot reach server';
+            }
+        }
+
+        var tabs = [];
+        let activeTabIndex = 0;
+        const expandedRuns = new Set();
+        let saveInFlight = 0;
+        let lastSaveAt = 0;
+        let lastSaveFailed = false;
+        let autosaveTimer = null;
+        let autosaveDueAt = 0;
+
+        function utcDayNumber(year, monthIndex, day) {
+            return Math.floor(Date.UTC(year, monthIndex, day) / EPOCH_DAY);
+        }
+
+        function tabTitle(tab) {
+            const expanded = tab.recordId !== null || tab.text.trim() !== '';
+            return expanded ? `${tab.dayParts[0]} ${tab.dayParts[2]}` : tab.dayParts[2];
+        }
+
+        function decrypt(enc) {
+            if (!enc) return '';
+            const s = enc.replace(/-/g, '+').replace(/_/g, '/');
+            try {
+                return CryptoJS.AES.decrypt(s, keypass).toString(CryptoJS.enc.Utf8);
+            } catch (e) {
+                return '';
+            }
+        }
+
+        async function loadTabs() {
+            tabs.length = 0;
+            try {
+                const [startYear, startMonth, startDay] = START_DATE.split('-').map(Number);
+                const now = new Date();
+                const start = utcDayNumber(startYear, startMonth - 1, startDay);
+                const end = utcDayNumber(now.getFullYear(), now.getMonth(), now.getDate());
+                const url = `${API_BASE}?limit=1024&filter[date][$gte]=${start}&filter[date][$lte]=${end}`;
+                const response = await apiFetch(url, { headers: { "Content-Type": "application/json" } });
+                if (response.status === 401 || response.status === 403) return false;
+                if (!response.ok) throw new Error(`Load failed. Status: ${response.status}`);
+                const data = await response.json();
+                const records = Array.isArray(data) ? data : (data.records || []);
+                const byDate = {};
+                for (const rec of records) {
+                    byDate[rec.date] = rec;
+                }
+
+                const startLocal = new Date(startYear, startMonth - 1, startDay);
+                const todayLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                let decryptFailures = 0;
+                for (let d = new Date(startLocal); d <= todayLocal; d.setDate(d.getDate() + 1)) {
+                    const dayparts = d.toDateString().split(' ');
+                    const dn = utcDayNumber(d.getFullYear(), d.getMonth(), d.getDate());
+                    const rec = byDate[dn];
+                    const text = rec ? decrypt(rec.enc_data) : '';
+                    if (rec && rec.enc_data && !text) decryptFailures++;
+                    const tab = { date: dn, recordId: rec ? rec.id : null, text: text, dayParts: dayparts, month: d.getMonth() };
+                    tab.title = tabTitle(tab);
+                    tabs.unshift(tab);
+                }
+
+                if (tabs.length > 0) {
+                    textarea.value = tabs[activeTabIndex].text;
+                    renderTabs();
+                }
+                if (decryptFailures > 0) alert(`${decryptFailures} entries could not be decrypted. Wrong password?`);
+                clearStatus();
+                setEditorEditable(true);
+                offerDraft(byDate);
+                return true;
+            } catch (error) {
+                console.error("Error communicating with TrailBase:", error);
+                // Do not pretend this is an empty journal: tabs is still empty here,
+                // so leave the editor locked instead of letting a blank screen
+                // invite writes that would look like real entries.
+                setEditorEditable(false);
+                showStatus(`Could not load entries (${error.message}). Reload the page to try again.`);
+                return true;
+            }
+        }
+
+        function offerDraft(byDate) {
+            const draft = readDraft();
+            if (!draft) return;
+            const newer = {};
+            let newerCount = 0;
+            for (const key of Object.keys(draft.entries)) {
+                const dateNum = Number(key);
+                if (!Number.isFinite(dateNum)) continue;
+                const rec = byDate[dateNum];
+                const serverUpdatedMs = rec && rec.updated ? rec.updated * 1000 : 0;
+                if (draft.savedAt > serverUpdatedMs) {
+                    const entry = draft.entries[key];
+                    newer[dateNum] = entry && typeof entry.text === 'string' ? entry.text : '';
+                    newerCount++;
+                }
+            }
+            if (newerCount === 0) {
+                // The server copy already contains everything in the draft.
+                clearDraft();
+                return;
+            }
+            const when = new Date(draft.savedAt).toLocaleString();
+            showDraftPrompt(`Unsaved local changes from ${when} (${newerCount} ${newerCount === 1 ? 'entry' : 'entries'}) — newer than the server copy.`, () => {
+                let firstIndex = -1;
+                tabs.forEach((tab, index) => {
+                    if (Object.prototype.hasOwnProperty.call(newer, tab.date)) {
+                        tab.text = newer[tab.date];
+                        tab.dirty = true;
+                        tab.title = tabTitle(tab);
+                        if (firstIndex === -1) firstIndex = index;
+                    }
+                });
+                if (firstIndex === -1) {
+                    clearDraft();
+                    return;
+                }
+                activeTabIndex = firstIndex;
+                textarea.value = tabs[activeTabIndex].text;
+                renderTabs();
+                saveDirtyTabs();
+            }, () => {
+                clearDraft();
+            });
+        }
+
+        async function saveTab(tab, keepalive) {
+            if (!keypass || !tab || !tab.dirty || tab.saving) return;
+            const text = tab.text;
+            if (!tab.recordId && !text.trim()) {
+                tab.dirty = false;
+                if (!keepalive) {
+                    writeDraft();
+                    renderTabs();
+                }
+                return;
+            }
+            const enc_data = CryptoJS.AES.encrypt(text, keypass).toString().replace(/\+/g, '-').replace(/\//g, '_');
+            // NOTE: user_id is auto-filled server-side from the login.
+            const body = JSON.stringify({ date: tab.date, enc_data: enc_data, updated: Math.floor(Date.now() / 1000) });
+            const url = tab.recordId ? `${API_BASE}/${tab.recordId}` : API_BASE;
+            const options = { method: tab.recordId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: body };
+            if (keepalive) options.keepalive = true;
+            // tab.recordId is only known after the POST resolves, so a second save
+            // started in the meantime would POST a duplicate record for this day.
+            tab.saving = true;
+            saveInFlight++;
+            try {
+                const response = await apiFetch(url, options);
+                if (response.status === 401 || response.status === 403) {
+                    lastSaveFailed = true;
+                    if (!keepalive) {
+                        clearSession();
+                        showLogin().then(() => saveActiveTab());
+                    }
+                    return;
+                }
+                if (!response.ok) throw new Error(`Save failed. Status: ${response.status}`);
+                if (!tab.recordId) {
+                    const rec = await response.json();
+                    if (rec && Array.isArray(rec.ids) && rec.ids.length > 0) {
+                        tab.recordId = rec.ids[0];
+                    } else {
+                        tab.recordId = typeof rec === "object" && rec ? rec.id : rec;
+                    }
+                }
+                // Keep it dirty if the text changed while the request was in flight.
+                if (tab.text === text) tab.dirty = false;
+                lastSaveAt = Date.now();
+                lastSaveFailed = false;
+            } catch (error) {
+                console.error("Error saving:", error);
+                lastSaveFailed = true;
+            } finally {
+                tab.saving = false;
+                saveInFlight--;
+                if (!keepalive) {
+                    writeDraft();
+                    renderTabs();
+                    if (tabs.some(t => t.dirty)) {
+                        scheduleAutosave(lastSaveFailed ? AUTOSAVE_RETRY_MS : AUTOSAVE_ENTER_MS);
+                    }
+                }
+            }
+        }
+
+        async function saveActiveTab(keepalive) {
+            if (tabs.length === 0 || !keypass) return;
+            const tab = tabs[activeTabIndex];
+            if (!tab) return;
+            tab.text = textarea.value;
+            return saveTab(tab, keepalive);
+        }
+
+        async function saveDirtyTabs(keepalive) {
+            for (const tab of tabs) {
+                if (tab.dirty) await saveTab(tab, keepalive);
+            }
+        }
+
+        function saveDirtyTabsNow(keepalive) {
+            for (const tab of tabs) {
+                if (tab.dirty) saveTab(tab, keepalive);
+            }
+        }
+
+        function scheduleAutosave(delayMs) {
+            // Only ever pull the deadline closer, so Enter (1s) cannot be pushed
+            // back out by the 10s generic-key schedule.
+            const dueAt = Date.now() + delayMs;
+            if (autosaveTimer && dueAt >= autosaveDueAt) return;
+            if (autosaveTimer) clearTimeout(autosaveTimer);
+            autosaveDueAt = dueAt;
+            autosaveTimer = setTimeout(() => {
+                autosaveTimer = null;
+                autosaveDueAt = 0;
+                autosave();
+            }, delayMs);
+        }
+
+        function autosave() {
+            if (!keypass) return;
+            if (!tabs.some(tab => tab.dirty)) return; // already saved since the last edit
+            if (saveInFlight > 0) return;             // the in-flight save reschedules
+            if (Date.now() - lastSaveAt < AUTOSAVE_MIN_GAP_MS) {
+                scheduleAutosave(AUTOSAVE_MIN_GAP_MS);
+                return;
+            }
+            saveDirtyTabs();
+        }
+
+        function renderTabs() {
+            if (!tabBar) {
+                return;
+            }
+
+            tabBar.innerHTML = '';
+            monthBar.innerHTML = '';
+
+            const segments = [];
+            for (let i = 0; i < tabs.length; ) {
+                if (noData(tabs[i]) && !expandedRuns.has(i)) {
+                    let j = i + 1;
+                    while (j < tabs.length && noData(tabs[j]) && tabs[j].month === tabs[i].month && !expandedRuns.has(j)) j++;
+                    if (j - i >= 3) {
+                        segments.push({ start: i, end: j - 1, range: true });
+                        i = j;
+                        continue;
+                    }
+                }
+                segments.push({ start: i, end: i, range: false });
+                i++;
+            }
+
+            const buttons = segments.map(seg => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                if (seg.range) {
+                    button.textContent = `${tabs[seg.start].dayParts[2]} - ${tabs[seg.end].dayParts[2]}`;
+                    button.className = activeTabIndex >= seg.start && activeTabIndex <= seg.end ? 'active' : '';
+                    if (tabs.slice(seg.start, seg.end + 1).some(t => t.dirty)) button.style.borderColor = 'red';
+                    button.addEventListener('click', () => {
+                        saveActiveTab();
+                        for (let k = seg.start; k <= seg.end; k++) expandedRuns.add(k);
+                        activeTabIndex = seg.start;
+                        textarea.value = tabs[activeTabIndex].text;
+                        textarea.focus();
+                        writeDraft();
+                        renderTabs();
+                    });
+                } else {
+                    const index = seg.start;
+                    button.textContent = tabs[index].title;
+                    button.className = index === activeTabIndex ? 'active' : '';
+                    if (tabs[index].dirty) button.style.borderColor = 'red';
+                    button.addEventListener('click', () => {
+                        saveActiveTab();
+                        activeTabIndex = index;
+                        textarea.value = tabs[activeTabIndex].text;
+                        textarea.focus();
+                        writeDraft();
+                        renderTabs();
+                    });
+                }
+                tabBar.appendChild(button);
+                return button;
+            });
+
+            const widths = buttons.map(b => b.offsetWidth);
+
+            for (let i = 0; i < segments.length; ) {
+                const month = tabs[segments[i].start].month;
+                let width = 0;
+                let j = i;
+                for (; j < segments.length && tabs[segments[j].start].month === month; j++) {
+                    width += widths[j];
+                    if (j > i) width += TAB_GAP;
+                }
+                const cell = document.createElement('div');
+                cell.className = 'month-cell';
+                cell.textContent = MONTHS[month];
+                cell.style.width = width + 'px';
+                monthBar.appendChild(cell);
+                i = j;
+            }
+        }
+
+        function noData(tab) {
+            return tab.recordId === null && !tab.text.trim();
+        }
+
+        document.getElementById('loginBtn').addEventListener('click', doLogin);
+        document.getElementById('loginPass').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') doLogin();
+        });
+        document.getElementById('loginUser').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') document.getElementById('loginPass').focus();
+        });
+
+        async function boot() {
+            // Block input until the journal has loaded: tabs is empty until then,
+            // and text typed during load would be discarded by the first assignment.
+            setEditorEditable(false);
+            showStatus('Loading…');
+            if (!getAuthToken() || !(await ensureFreshToken())) {
+                await showLogin();
+            }
+            let ok = await loadTabs();
+            while (!ok) {
+                clearSession();
+                await showLogin();
+                ok = await loadTabs();
+            }
+        }
+
+        boot();
+
+        function retrySave() {
+            if (!tabs.some(tab => tab.dirty)) return;
+            if (saveInFlight > 0) return;
+            saveDirtyTabs();
+        }
+
+        window.addEventListener('online', retrySave);
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                retrySave();
+            } else if (tabs.some(tab => tab.dirty)) {
+                saveDirtyTabsNow(true);
+            }
+        });
+
+        window.addEventListener('pagehide', () => {
+            if (tabs.some(tab => tab.dirty)) saveDirtyTabsNow(true);
+        });
+
+        textarea.addEventListener('input', (event) => {
+            const tab = tabs[activeTabIndex];
+            if (!tab) return;
+            tab.text = event.target.value;
+            tab.dirty = true;
+            writeDraft();
+            scheduleAutosave(AUTOSAVE_KEY_MS);
+            const activeButton = tabBar.querySelector('button.active');
+            if (activeButton) activeButton.style.borderColor = 'red';
+            const title = tabTitle(tab);
+            if (title !== tab.title) {
+                tab.title = title;
+                renderTabs();
+            }
+        });
+
+        window.addEventListener('beforeunload', (event) => {
+            if (tabs.some(tab => tab.dirty)) {
+                event.preventDefault();
+                event.returnValue = '';
+                return '';
+            }
+        });
+
+        textarea.addEventListener('keydown', function(e) {
+            if (e.ctrlKey && e.key === 's') {
+                e.preventDefault();
+                saveActiveTab();
+                return;
+            }
+
+            if (e.key == 'Tab') {
+                e.preventDefault();
+                document.execCommand('insertText', false, '    ');
+            }
+
+            if (e.key == 'Enter') {
+                e.preventDefault();
+                scheduleAutosave(AUTOSAVE_ENTER_MS);
+                var start = this.selectionStart;
+
+                var currentLineStart = this.value.lastIndexOf('\n', start - 1) + 1;
+                var line = this.value.substring(currentLineStart, start);
+                var indentation = line.match(/^\s*/)[0];
+
+                document.execCommand('insertText', false, '\n' + indentation);
+            }
+
+            if (e.ctrlKey && e.key === ']') {
+                e.preventDefault();
+
+                const selectionStart = this.selectionStart;
+                const selectionEnd = this.selectionEnd;
+
+                const start = this.value.lastIndexOf('\n', selectionStart - 1) + 1;
+                const end = this.value.indexOf('\n', selectionEnd - 1) === -1 ? this.value.length : this.value.indexOf('\n', selectionEnd - 1);
+
+                const selectedLines = this.value.substring(start, end);
+
+                if (selectedLines) {
+                    const indentedText = selectedLines.split('\n').map(line => '    ' + line).join('\n');
+                    this.setSelectionRange(start, end);
+                    document.execCommand('insertText', false, indentedText);
+                }
+            }
+
+            if (e.ctrlKey && e.key === '[') {
+                e.preventDefault();
+
+                const start = this.selectionStart;
+                const end = this.selectionEnd;
+                const selectedText = this.value.substring(start, end);
+
+                if (selectedText) {
+                    const outdentedText = selectedText.split('\n').map(line => {
+                        return line.startsWith('    ') ? line.substring(4) : line;
+                    }).join('\n');
+                    document.execCommand('insertText', false, outdentedText);
+                }
+            }
+        });
+    </script>
+
+</html>

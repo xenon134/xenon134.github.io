@@ -1,0 +1,767 @@
+<html>
+
+    <head>
+        <link rel="icon" href="https://i.ibb.co/F3CwbvT/notepad-Favicon.png" type="image/png"/>
+        <title>Notepad</title>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+    </head>
+
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+        }
+        body {
+            background-color: #121212;
+            display: flex;
+            flex-direction: column;
+        }
+        .tab-bar {
+            display: flex;
+            gap: 6px;
+            padding: 6px 6px;
+            align-items: center;
+            overflow-x: auto;
+            flex: 0 0 auto;
+        }
+        .tab-bar button {
+            background: transparent;
+            border: 1px solid #2a2a2a;
+            padding: 8px 12px;
+            font-family: Courier;
+            font-size: 13px;
+            cursor: pointer;
+            white-space: nowrap;
+            max-width: 220px;
+            text-overflow: ellipsis;
+            overflow: hidden;
+        }
+        .tab-bar button.active {
+            color: white;
+            background-color: #1a1a1a;
+        }
+        .tab-bar button.add-tab {
+            flex: 0 0 auto;
+        }
+        textarea {
+            background-color: #121212;
+            color: white;
+            font-family: Courier;
+            font-size: 15;
+            resize: none;
+            width: 100%;
+            flex: 1 1 auto;
+            outline: none;
+            border: 0;
+            padding: 8px;
+            box-sizing: border-box;
+        }
+        #statusBar {
+            flex: 0 0 auto;
+            padding: 6px 8px;
+            border-top: 1px solid #2a2a2a;
+            color: #ff6666;
+            font-family: Courier;
+            font-size: 13px;
+        }
+        #draftBar {
+            flex: 0 0 auto;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            padding: 6px 8px;
+            border-top: 1px solid #2a2a2a;
+            color: #ffaa66;
+            font-family: Courier;
+            font-size: 13px;
+        }
+        #draftBar button {
+            background: transparent;
+            color: inherit;
+            border: 1px solid #2a2a2a;
+            padding: 4px 10px;
+            font-family: Courier;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        #draftBar button:hover {
+            background-color: #1a1a1a;
+        }
+        #loginOverlay {
+            position: fixed;
+            inset: 0;
+            background-color: #121212;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+        }
+        #loginOverlay .login-box {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-width: 240px;
+        }
+        #loginOverlay .login-title {
+            color: white;
+            font-family: Courier;
+            font-size: 18px;
+            text-align: center;
+            margin-bottom: 6px;
+        }
+        #loginOverlay input {
+            background-color: #1a1a1a;
+            color: white;
+            border: 1px solid #2a2a2a;
+            padding: 8px 12px;
+            font-family: Courier;
+            font-size: 14px;
+            outline: none;
+        }
+        #loginOverlay button {
+            background-color: #1a1a1a;
+            color: white;
+            border: 1px solid #2a2a2a;
+            padding: 8px 12px;
+            font-family: Courier;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        #loginOverlay button:hover {
+            background-color: #2a2a2a;
+        }
+        #loginError {
+            color: #ff6666;
+            font-family: Courier;
+            font-size: 13px;
+            min-height: 16px;
+            text-align: center;
+        }
+    </style>
+
+    <body>
+        <textarea autofocus="true" readonly></textarea>
+        <div id="statusBar" hidden></div>
+        <div id="draftBar" hidden></div>
+        <div class="tab-bar" id="tabBar"></div>
+        <div id="loginOverlay">
+            <div class="login-box">
+                <div class="login-title">Notepad</div>
+                <input id="loginUser" type="text" placeholder="Username" autocomplete="username" />
+                <input id="loginPass" type="password" placeholder="Password" autocomplete="current-password" />
+                <div id="loginError"></div>
+                <button id="loginBtn" type="button">Log in</button>
+            </div>
+        </div>
+    </body>
+
+    <script type="text/javascript">
+        const isLightMode = window.matchMedia('(prefers-color-scheme: light)').matches;
+
+        if (isLightMode) {
+            const textarea = document.querySelector('textarea');
+            const body = document.body;
+            const tabBar = document.querySelector('.tab-bar');
+            const statusBar = document.getElementById('statusBar');
+            const draftBar = document.getElementById('draftBar');
+
+            if (textarea) {
+                textarea.style.backgroundColor = 'white';
+                textarea.style.color = 'black';
+            }
+
+            if (body) {
+                body.style.backgroundColor = 'white';
+            }
+
+            if (tabBar) {
+                tabBar.style.backgroundColor = 'white';
+            }
+
+            if (statusBar) {
+                statusBar.style.backgroundColor = 'white';
+            }
+
+            if (draftBar) {
+                draftBar.style.backgroundColor = 'white';
+            }
+        }
+    </script>
+
+    <script>
+        const textarea = document.getElementsByTagName('textarea')[0];
+        const tabBar = document.getElementById('tabBar');
+        const statusBar = document.getElementById('statusBar');
+        const draftBar = document.getElementById('draftBar');
+
+        const API_BASE = "/db/api/records/v1/notes";
+        const AUTH_BASE = "/db/api/auth/v1";
+        const TOKEN_REFRESH_SKEW_MS = 45 * 60 * 1000;
+        const DRAFT_KEY = "notes_draft";
+        const AUTOSAVE_ENTER_MS = 1000;
+        const AUTOSAVE_KEY_MS = 10000;
+        const AUTOSAVE_MIN_GAP_MS = 1500;
+        const AUTOSAVE_RETRY_MS = 15000;
+
+        let keypass = localStorage.getItem("keypass");
+        let username = localStorage.getItem("tb_username") || "";
+
+        function getAuthToken() { return localStorage.getItem("tb_auth_token"); }
+        function getRefreshToken() { return localStorage.getItem("tb_refresh_token"); }
+        function getTokenIssuedAt() { return Number(localStorage.getItem("tb_token_issued_at") || 0); }
+
+        function storeSession(auth_token, refresh_token) {
+            localStorage.setItem("tb_auth_token", auth_token);
+            if (refresh_token) localStorage.setItem("tb_refresh_token", refresh_token);
+            localStorage.setItem("tb_token_issued_at", String(Date.now()));
+        }
+
+        function clearSession() {
+            localStorage.removeItem("tb_auth_token");
+            localStorage.removeItem("tb_refresh_token");
+            localStorage.removeItem("tb_token_issued_at");
+        }
+
+        async function refreshAuthToken() {
+            const refresh_token = getRefreshToken();
+            if (!refresh_token) return false;
+            try {
+                const response = await fetch(`${AUTH_BASE}/refresh`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ refresh_token: refresh_token })
+                });
+                if (!response.ok) return false;
+                const data = await response.json();
+                if (!data.auth_token) return false;
+                storeSession(data.auth_token, null);
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        async function ensureFreshToken() {
+            if (!getAuthToken()) return false;
+            if (Date.now() - getTokenIssuedAt() > TOKEN_REFRESH_SKEW_MS) {
+                return await refreshAuthToken();
+            }
+            return true;
+        }
+
+        async function apiFetch(url, options) {
+            options = options || {};
+            options.headers = Object.assign({}, options.headers, { "Authorization": "Bearer " + getAuthToken() });
+            let response = await fetch(url, options);
+            if (response.status === 401 && !options.keepalive) {
+                if (await refreshAuthToken()) {
+                    options.headers["Authorization"] = "Bearer " + getAuthToken();
+                    response = await fetch(url, options);
+                }
+            }
+            return response;
+        }
+
+        let loginPromise = null;
+        let loginResolve = null;
+
+        function showLogin() {
+            if (loginPromise) return loginPromise;
+            loginPromise = new Promise((resolve) => {
+                loginResolve = resolve;
+                document.getElementById('loginError').textContent = '';
+                document.getElementById('loginOverlay').style.display = 'flex';
+                setTimeout(() => document.getElementById('loginUser').focus(), 0);
+            });
+            return loginPromise;
+        }
+
+        function hideLogin() {
+            document.getElementById('loginOverlay').style.display = 'none';
+            if (loginResolve) {
+                const resolve = loginResolve;
+                loginResolve = null;
+                loginPromise = null;
+                resolve();
+            }
+        }
+
+        async function doLogin() {
+            const user = document.getElementById('loginUser').value.trim();
+            const password = document.getElementById('loginPass').value;
+            const errorEl = document.getElementById('loginError');
+            errorEl.textContent = '';
+            if (!user || !password) {
+                errorEl.textContent = 'Enter username and password';
+                return;
+            }
+            try {
+                const response = await fetch(`${AUTH_BASE}/login`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ username: user, password: password })
+                });
+                if (!response.ok) {
+                    errorEl.textContent = response.status === 401 ? 'Wrong username or password' : `Login failed (${response.status})`;
+                    return;
+                }
+                const data = await response.json();
+                if (!data.auth_token) {
+                    errorEl.textContent = 'Login failed';
+                    return;
+                }
+                storeSession(data.auth_token, data.refresh_token);
+                // The notes password doubles as the login password.
+                keypass = password;
+                username = user;
+                localStorage.setItem("keypass", keypass);
+                localStorage.setItem("tb_username", username);
+                document.getElementById('loginPass').value = '';
+                hideLogin();
+            } catch (e) {
+                errorEl.textContent = 'Cannot reach server';
+            }
+        }
+
+        function showStatus(message) {
+            if (!statusBar) return;
+            statusBar.textContent = message;
+            statusBar.hidden = false;
+        }
+
+        function clearStatus() {
+            if (!statusBar) return;
+            statusBar.textContent = '';
+            statusBar.hidden = true;
+        }
+
+        function showDraftPrompt(message, onRestore, onDiscard) {
+            if (!draftBar) return;
+            draftBar.innerHTML = '';
+            const label = document.createElement('span');
+            label.textContent = message;
+            draftBar.appendChild(label);
+            const restoreButton = document.createElement('button');
+            restoreButton.type = 'button';
+            restoreButton.textContent = 'Restore';
+            restoreButton.addEventListener('click', () => {
+                hideDraftPrompt();
+                onRestore();
+            });
+            const discardButton = document.createElement('button');
+            discardButton.type = 'button';
+            discardButton.textContent = 'Discard';
+            discardButton.addEventListener('click', () => {
+                hideDraftPrompt();
+                onDiscard();
+            });
+            draftBar.appendChild(restoreButton);
+            draftBar.appendChild(discardButton);
+            draftBar.hidden = false;
+        }
+
+        function hideDraftPrompt() {
+            if (!draftBar) return;
+            draftBar.innerHTML = '';
+            draftBar.hidden = true;
+        }
+
+        function readDraft() {
+            try {
+                const raw = localStorage.getItem(DRAFT_KEY);
+                if (!raw) return null;
+                const draft = JSON.parse(raw);
+                if (!draft || typeof draft.savedAt !== 'number' || !Array.isArray(draft.tabs)) return null;
+                if (draft.owner && username && draft.owner !== username) return null;
+                return draft;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function writeDraft() {
+            try {
+                if (!dirty) {
+                    localStorage.removeItem(DRAFT_KEY);
+                    return;
+                }
+                localStorage.setItem(DRAFT_KEY, JSON.stringify({
+                    tabs: tabs,
+                    activeTabIndex: activeTabIndex,
+                    dirty: true,
+                    owner: username,
+                    savedAt: Date.now()
+                }));
+            } catch (e) {
+            }
+        }
+
+        function clearDraft() {
+            try {
+                localStorage.removeItem(DRAFT_KEY);
+            } catch (e) {
+            }
+        }
+
+        function decrypt(enc) {
+            if (!enc || !keypass) return '';
+            const s = enc.replace(/-/g, '+').replace(/_/g, '/');
+            try {
+                return CryptoJS.AES.decrypt(s, keypass).toString(CryptoJS.enc.Utf8);
+            } catch (e) {
+                return '';
+            }
+        }
+
+        let tabs = [{ text: '' }];
+        let activeTabIndex = 0;
+        let recordId = null;
+        let dirty = false;
+        let saving = false;
+        let locked = false;
+        let lastSaveAt = 0;
+        let lastSaveFailed = false;
+        let autosaveTimer = null;
+        let autosaveDueAt = 0;
+
+        function scheduleAutosave(delayMs) {
+            if (locked) return;
+            // Only ever pull the deadline closer, so Enter (1s) cannot be pushed
+            // back out by the 10s generic-key schedule.
+            const dueAt = Date.now() + delayMs;
+            if (autosaveTimer && dueAt >= autosaveDueAt) return;
+            if (autosaveTimer) clearTimeout(autosaveTimer);
+            autosaveDueAt = dueAt;
+            autosaveTimer = setTimeout(() => {
+                autosaveTimer = null;
+                autosaveDueAt = 0;
+                autosave();
+            }, delayMs);
+        }
+
+        function autosave() {
+            if (locked || !dirty) return; // nothing new since the last save
+            if (saving) return;           // the in-flight save schedules a follow-up
+            if (Date.now() - lastSaveAt < AUTOSAVE_MIN_GAP_MS) {
+                scheduleAutosave(AUTOSAVE_MIN_GAP_MS);
+                return;
+            }
+            saveNotes();
+        }
+
+        async function saveNotes(keepalive) {
+            if (!keypass || locked) return;
+            if (autosaveTimer) {
+                clearTimeout(autosaveTimer);
+                autosaveTimer = null;
+                autosaveDueAt = 0;
+            }
+            if (!dirty || saving) return;
+
+            const snapshot = JSON.stringify(tabs);
+            saving = true;
+            dirty = false;
+            lastSaveFailed = false;
+            try {
+                const enc_data = CryptoJS.AES.encrypt(snapshot, keypass).toString().replace(/\+/g, '-').replace(/\//g, '_');
+                const url = recordId ? `${API_BASE}/${recordId}` : API_BASE;
+                const options = {
+                    method: recordId ? "PATCH" : "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ enc_data: enc_data, updated: Math.floor(Date.now() / 1000) })
+                };
+                if (keepalive) options.keepalive = true;
+                const response = await apiFetch(url, options);
+
+                if (response.status === 401 || response.status === 403) {
+                    dirty = true;
+                    lastSaveFailed = true;
+                    if (!keepalive) {
+                        clearSession();
+                        showLogin().then(() => saveNotes());
+                    }
+                    return;
+                }
+                if (!response.ok) throw new Error(`Save failed. Status: ${response.status}`);
+
+                if (!recordId) {
+                    const rec = await response.json();
+                    if (rec && Array.isArray(rec.ids) && rec.ids.length > 0) {
+                        recordId = rec.ids[0];
+                    } else {
+                        recordId = typeof rec === "object" && rec ? rec.id : rec;
+                    }
+                }
+                lastSaveAt = Date.now();
+                lastSaveFailed = false;
+            } catch (error) {
+                console.error("Error saving notes:", error);
+                dirty = true;
+                lastSaveFailed = true;
+            } finally {
+                saving = false;
+                if (dirty) {
+                    writeDraft();
+                    if (!keepalive) {
+                        scheduleAutosave(lastSaveFailed ? AUTOSAVE_RETRY_MS : AUTOSAVE_ENTER_MS);
+                    }
+                } else {
+                    clearDraft();
+                }
+                if (!keepalive) renderTabs();
+            }
+        }
+
+        async function loadNotes() {
+            try {
+                const response = await apiFetch(`${API_BASE}?limit=1`, { headers: { "Content-Type": "application/json" } });
+                if (response.status === 401 || response.status === 403) return false;
+                if (!response.ok) throw new Error(`Load failed. Status: ${response.status}`);
+
+                const data = await response.json();
+                const records = Array.isArray(data) ? data : (data.records || []);
+                const rec = records[0] || null;
+                recordId = rec ? rec.id : null;
+
+                const text = rec ? decrypt(rec.enc_data) : '';
+                let parsed = null;
+                if (text) {
+                    try {
+                        parsed = JSON.parse(text);
+                    } catch (e) {
+                    }
+                }
+
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    tabs = parsed.map((tab) => ({
+                        text: typeof tab.text === 'string' ? tab.text : ''
+                    }));
+                } else if (text) {
+                    tabs = [{ text: text }];
+                } else {
+                    tabs = [{ text: '' }];
+                }
+
+                if (rec && rec.enc_data && !text) {
+                    locked = true;
+                    showStatus('Could not decrypt this notebook. Wrong password? Editing is disabled.');
+                }
+
+                activeTabIndex = 0;
+                textarea.value = tabs[activeTabIndex].text;
+                renderTabs();
+
+                if (!locked) {
+                    clearStatus();
+                    offerDraft(rec);
+                }
+                return true;
+            } catch (error) {
+                console.error("Error communicating with TrailBase:", error);
+                locked = true;
+                showStatus(`Could not load notes: ${error.message}. Editing is disabled until the page reloads.`);
+                return true;
+            }
+        }
+
+        function offerDraft(rec) {
+            const draft = readDraft();
+            if (!draft || !draft.dirty) return;
+            const serverUpdatedMs = rec && rec.updated ? rec.updated * 1000 : 0;
+            if (draft.savedAt <= serverUpdatedMs) {
+                // The server copy already contains everything in the draft.
+                clearDraft();
+                return;
+            }
+            const when = new Date(draft.savedAt).toLocaleString();
+            showDraftPrompt(`Unsaved local draft from ${when} — newer than the server copy.`, () => {
+                tabs = draft.tabs.map((tab) => ({
+                    text: tab && typeof tab.text === 'string' ? tab.text : ''
+                }));
+                if (tabs.length === 0) tabs = [{ text: '' }];
+                activeTabIndex = Math.min(Math.max(Number(draft.activeTabIndex) || 0, 0), tabs.length - 1);
+                textarea.value = tabs[activeTabIndex].text;
+                dirty = true;
+                renderTabs();
+                saveNotes();
+            }, () => {
+                clearDraft();
+            });
+        }
+
+        function getTabPreview(text) {
+            const preview = text.slice(0, 20);
+            return preview || 'New tab';
+        }
+
+        function renderTabs() {
+            if (!tabBar) {
+                return;
+            }
+
+            tabBar.innerHTML = '';
+
+            tabs.forEach((tab, index) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = index === activeTabIndex ? 'active' : '';
+                button.textContent = getTabPreview(tab.text);
+                if (dirty && index === activeTabIndex) button.style.borderColor = 'red';
+                button.addEventListener('click', () => {
+                    tabs[activeTabIndex].text = textarea.value;
+                    activeTabIndex = index;
+                    textarea.value = tabs[activeTabIndex].text;
+                    textarea.focus();
+                    writeDraft();
+                    saveNotes();
+                    renderTabs();
+                });
+                tabBar.appendChild(button);
+            });
+
+            const addButton = document.createElement('button');
+            addButton.type = 'button';
+            addButton.className = 'add-tab';
+            addButton.textContent = '+';
+            addButton.addEventListener('click', () => {
+                tabs[activeTabIndex].text = textarea.value;
+                tabs.push({ text: '' });
+                activeTabIndex = tabs.length - 1;
+                textarea.value = '';
+                textarea.focus();
+                dirty = true;
+                writeDraft();
+                saveNotes();
+                renderTabs();
+            });
+            tabBar.appendChild(addButton);
+        }
+
+        textarea.addEventListener('input', (event) => {
+            const tab = tabs[activeTabIndex];
+            if (!tab) return;
+            tab.text = event.target.value;
+            dirty = true;
+            writeDraft();
+            scheduleAutosave(AUTOSAVE_KEY_MS);
+            renderTabs();
+        });
+
+        document.getElementById('loginBtn').addEventListener('click', doLogin);
+        document.getElementById('loginPass').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') doLogin();
+        });
+        document.getElementById('loginUser').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') document.getElementById('loginPass').focus();
+        });
+
+        async function boot() {
+            textarea.readOnly = true;
+            showStatus('Loading…');
+            if (!getAuthToken() || !keypass || !(await ensureFreshToken())) {
+                clearSession();
+                await showLogin();
+            }
+            let ok = await loadNotes();
+            while (!ok) {
+                clearSession();
+                await showLogin();
+                ok = await loadNotes();
+            }
+            if (!locked) {
+                textarea.readOnly = false;
+            }
+            textarea.focus();
+        }
+
+        boot();
+
+        function retrySave() {
+            if (!dirty || locked) return;
+            // Try right away, unless a save is already on the wire.
+            if (saving) return;
+            saveNotes();
+        }
+
+        window.addEventListener('online', retrySave);
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                retrySave();
+            } else if (dirty && !locked) {
+                saveNotes(true);
+            }
+        });
+
+        window.addEventListener('pagehide', () => {
+            if (dirty && !locked) saveNotes(true);
+        });
+
+        window.addEventListener('beforeunload', (event) => {
+            if (dirty) {
+                event.preventDefault();
+                event.returnValue = '';
+                return '';
+            }
+        });
+
+        textarea.addEventListener('keydown', function(e) {
+            if (e.ctrlKey && e.key === 's') {
+                e.preventDefault();
+                saveNotes();
+                return;
+            }
+
+            if (e.key == 'Tab') {
+                e.preventDefault();
+                document.execCommand('insertText', false, '    ');
+            }
+
+            if (e.key == 'Enter') {
+                e.preventDefault();
+                scheduleAutosave(AUTOSAVE_ENTER_MS);
+                var start = this.selectionStart;
+
+                var currentLineStart = this.value.lastIndexOf('\n', start - 1) + 1;
+                var line = this.value.substring(currentLineStart, start);
+                var indentation = line.match(/^\s*/)[0];
+
+                document.execCommand('insertText', false, '\n' + indentation);
+            }
+
+            if (e.ctrlKey && e.key === ']') {
+                e.preventDefault();
+
+                const selectionStart = this.selectionStart;
+                const selectionEnd = this.selectionEnd;
+
+                const start = this.value.lastIndexOf('\n', selectionStart - 1) + 1;
+                const end = this.value.indexOf('\n', selectionEnd - 1) === -1 ? this.value.length : this.value.indexOf('\n', selectionEnd - 1);
+
+                const selectedLines = this.value.substring(start, end);
+
+                if (selectedLines) {
+                    const indentedText = selectedLines.split('\n').map(line => '    ' + line).join('\n');
+                    this.setSelectionRange(start, end);
+                    document.execCommand('insertText', false, indentedText);
+                }
+            }
+
+            if (e.ctrlKey && e.key === '[') {
+                e.preventDefault();
+
+                const start = this.selectionStart;
+                const end = this.selectionEnd;
+                const selectedText = this.value.substring(start, end);
+
+                if (selectedText) {
+                    const outdentedText = selectedText.split('\n').map(line => {
+                        return line.startsWith('    ') ? line.substring(4) : line;
+                    }).join('\n');
+                    document.execCommand('insertText', false, outdentedText);
+                }
+            }
+        });
+    </script>
+
+</html>

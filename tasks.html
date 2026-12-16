@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Task Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* Custom styles for a polished look and feel (same as trans.html) */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Custom scrollbar for a better dark mode experience */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background-color: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background-color: #94a3b8;
+            border-radius: 10px;
+        }
+        .dark ::-webkit-scrollbar-track {
+            background-color: #1e293b;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background-color: #475569;
+        }
+
+        /* Modal transition */
+        #modal {
+            transition: opacity 0.3s ease-in-out, visibility 0.3s ease-in-out;
+        }
+
+        /* Ensure fixed header has a backdrop blur for readability */
+        .header-backdrop {
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+
+        /* Custom toast notification styling */
+        #toast {
+            transition: transform 0.3s ease-in-out, opacity 0.3s ease-in-out;
+            transform: translateY(-150%);
+        }
+        #toast.show {
+            transform: translateY(0);
+        }
+
+        /* Simple spinner for loading states */
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border-left-color: #09f;
+            animation: spin 1s ease infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .dark .spinner {
+            border-left-color: #38bdf8;
+        }
+
+        /* Logic for greyed out pending tasks (saving / deleting) */
+        .tx-pending {
+            opacity: 0.5;
+            pointer-events: none; /* Prevent editing while pending */
+            filter: grayscale(100%);
+        }
+    </style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200 antialiased">
+
+    <!-- Splash Screen (shown by default) -->
+    <div id="splash-screen" class="fixed inset-0 bg-slate-100 dark:bg-slate-900 z-[60] flex flex-col items-center justify-center transition-opacity duration-300">
+        <div class="spinner"></div>
+        <p class="mt-4 text-slate-500 dark:text-slate-400 font-medium animate-pulse">Loading tasks...</p>
+    </div>
+
+    <!-- Login/Signup Modal -->
+    <div id="auth-modal" class="fixed inset-0 bg-slate-200 dark:bg-slate-900 z-50 flex items-center justify-center p-4 hidden">
+        <div class="w-full max-w-sm">
+            <div class="bg-white dark:bg-slate-800 rounded-xl shadow-2xl p-6 sm:p-8">
+                <h2 id="auth-title" class="text-2xl font-bold text-center mb-1 text-slate-900 dark:text-white">Login</h2>
+                <p class="text-center text-sm text-slate-500 dark:text-slate-400 mb-6">Access your task tracker</p>
+                <div id="auth-error" class="hidden bg-red-100 dark:bg-red-900/30 border border-red-400 text-red-700 dark:text-red-300 px-4 py-3 rounded-lg relative mb-4 text-sm" role="alert">
+                    <span id="auth-error-message"></span>
+                </div>
+                <form id="auth-form">
+                    <div class="mb-4">
+                        <label for="auth-username" class="block text-sm font-medium text-slate-700 dark:text-slate-200">Username</label>
+                        <input id="auth-username" type="text" required class="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+                    </div>
+                    <div class="mb-6">
+                        <label for="auth-password" class="block text-sm font-medium text-slate-700 dark:text-slate-200">Password</label>
+                        <input id="auth-password" type="password" required class="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+                    </div>
+                    <div class="flex flex-col gap-3">
+                        <button id="auth-login-btn" type="submit" class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 dark:ring-offset-slate-800 disabled:opacity-50">Login</button>
+                        <button id="auth-signup-btn" type="button" class="w-full inline-flex justify-center rounded-md border border-slate-300 dark:border-slate-500 shadow-sm px-4 py-2 bg-white dark:bg-slate-600 text-base font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-400 dark:ring-offset-slate-800 disabled:opacity-50">Sign Up</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification for errors -->
+    <div id="toast" class="fixed top-5 right-5 bg-red-500 text-white py-2 px-4 rounded-lg shadow-lg z-50 opacity-0">
+        <p id="toast-message"></p>
+    </div>
+
+    <!-- Main Application Container -->
+    <div id="app" class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 invisible">
+
+        <!-- Header: Fixed Bar -->
+        <header id="summary-bar" class="fixed top-0 left-0 right-0 z-10 bg-slate-100/80 dark:bg-slate-900/80 header-backdrop">
+            <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+                <div class="flex justify-between items-center">
+                    <h1 class="text-xl font-bold text-slate-900 dark:text-white">My Tasks</h1>
+                    <div class="flex items-center gap-4">
+                        <button id="clear-done-btn" class="text-sm text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400">Clear done</button>
+                        <button id="logout-btn" class="text-sm text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400">Logout</button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Task List -->
+        <main id="task-list" class="pt-20 pb-24">
+            <!-- Tasks will be dynamically inserted here -->
+        </main>
+
+        <!-- Floating Action Button -->
+        <button id="add-btn" aria-label="Add task" class="fixed bottom-6 right-6 bg-blue-600 hover:bg-blue-700 text-white rounded-full w-14 h-14 flex items-center justify-center shadow-lg focus:outline-none focus:ring-4 focus:ring-blue-400 dark:focus:ring-blue-800 transition-transform duration-200 transform hover:scale-105">
+            <svg id="fab-icon" xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+        </button>
+
+        <!-- Modal for Add/Edit Task -->
+        <div id="modal" class="fixed inset-0 bg-black/60 z-40 flex items-center justify-center p-4 invisible opacity-0">
+            <div id="modal-content" class="bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full max-w-2xl transform transition-transform duration-300 scale-95">
+                <div class="p-6">
+                    <h2 id="modal-title" class="text-2xl font-bold mb-4 text-slate-900 dark:text-white">Edit Task</h2>
+                    <form id="task-form" class="w-full">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+                            <div class="sm:col-span-2">
+                                <label for="task-name" class="block text-sm font-medium text-slate-700 dark:text-slate-200">Name</label>
+                                <input id="task-name" type="text" class="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="e.g. Buy groceries, Finish report" />
+                            </div>
+                            <div>
+                                <label for="task-due" class="block text-sm font-medium text-slate-700 dark:text-slate-200">Due</label>
+                                <input id="task-due" type="datetime-local" class="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50" />
+                                <div class="mt-2 flex items-center gap-2">
+                                    <input id="task-no-deadline" type="checkbox" class="w-4 h-4 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500 bg-white dark:bg-slate-900">
+                                    <label for="task-no-deadline" class="text-sm font-medium text-slate-700 dark:text-slate-200">No deadline</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="task-desc" class="block text-sm font-medium text-slate-700 dark:text-slate-200">Description</label>
+                            <input id="task-desc" type="text" class="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Optional details..." />
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="flex items-center justify-between">
+                                <label class="block text-sm font-medium text-slate-700 dark:text-slate-200">Subtasks</label>
+                                <button id="add-subtask" type="button" class="text-sm text-blue-600 hover:underline">Add row</button>
+                            </div>
+                            <div id="subtask-list" class="mt-2 space-y-2">
+                                <!-- subtask rows injected here -->
+                            </div>
+                        </div>
+
+                        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                            <div class="flex items-center gap-2">
+                                <input id="task-done" type="checkbox" class="w-4 h-4 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500 bg-white dark:bg-slate-900">
+                                <label for="task-done" class="text-sm font-medium text-slate-700 dark:text-slate-200">Done</label>
+                            </div>
+                            <div id="task-order-wrap" class="flex items-center gap-2">
+                                <label for="task-order" class="text-sm font-medium text-slate-700 dark:text-slate-200">Order</label>
+                                <input id="task-order" type="number" min="0" step="1" class="w-24 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50" />
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="bg-slate-50 dark:bg-slate-700/50 px-6 py-4 flex flex-col sm:flex-row-reverse gap-3 rounded-b-xl">
+                    <button id="save-btn" class="w-full sm:w-auto sm:ml-3 inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 dark:ring-offset-slate-800 disabled:opacity-50">Save</button>
+                    <button id="delete-btn" class="w-full sm:w-auto inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-red-600 text-base font-medium text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 dark:ring-offset-slate-800 disabled:opacity-50">Delete</button>
+                    <button id="cancel-btn" class="w-full sm:w-auto mt-3 sm:mt-0 inline-flex justify-center rounded-md border border-slate-300 dark:border-slate-500 shadow-sm px-4 py-2 bg-white dark:bg-slate-600 text-base font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-400 dark:ring-offset-slate-800">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- Supabase Configuration ---
+        const supabaseUrl = 'https://wytmkdjzsagjccqbzflr.supabase.co';
+        const supabaseKey = 'sb_publishable_h9zWKx6vVMBS0bNTt_3Xag_Y4eMVsfk';
+        const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+        const DUMMY_DOMAIN = 'dummy.com';
+
+        // --- Validation ---
+        const isValidTask = (t) =>
+            t && typeof t.name === 'string' && t.name.trim().length > 0
+            && typeof t.desc === 'string'
+            && (t.due === null || (typeof t.due === 'string' && !Number.isNaN(new Date(t.due).getTime())))
+            && typeof t.done === 'boolean'
+            && Number.isInteger(t.sortOrder)
+            && Array.isArray(t.subtasks) && t.subtasks.every(s =>
+                s && typeof s.text === 'string' && s.text.trim().length > 0 && typeof s.done === 'boolean');
+
+        // --- Database Functions ---
+        // DB row -> app shape
+        const rowToTask = (row) => ({
+            id: row.id,
+            name: row.name,
+            desc: row.description || '',
+            due: row.due || null,
+            done: Boolean(row.done),
+            sortOrder: Number.isFinite(row.sort_order) ? row.sort_order : 0,
+            subtasks: Array.isArray(row.subtasks)
+                ? row.subtasks
+                    .filter(s => s && typeof s.text === 'string')
+                    .map(s => ({ text: s.text, done: Boolean(s.done) }))
+                : [],
+            createdAt: row.created_at || new Date().toISOString(),
+        });
+
+        // App shape -> DB row (id / user_id / timestamps handled by the database)
+        const taskToRow = (t) => ({
+            name: t.name,
+            description: t.desc,
+            due: t.due,
+            done: t.done,
+            sort_order: t.sortOrder,
+            subtasks: t.subtasks,
+        });
+
+        async function fetchTasks() {
+            const { data, error } = await supabase
+                .from('tasks')
+                .select('*')
+                .order('due', { ascending: true, nullsFirst: false });
+
+            if (error) {
+                showToast(`Load failed: ${error.message}`);
+                throw error;
+            }
+            return (data || []).map(rowToTask);
+        }
+
+        async function insertTask(row) {
+            const { error } = await supabase
+                .from('tasks')
+                .insert([row]);
+
+            if (error) {
+                showToast(`Save failed: ${error.message}`);
+                throw error;
+            }
+        }
+
+        async function updateTask(id, row) {
+            const { error } = await supabase
+                .from('tasks')
+                .update(row)
+                .eq('id', id);
+
+            if (error) {
+                showToast(`Update failed: ${error.message}`);
+                throw error;
+            }
+        }
+
+        async function deleteTasks(ids) {
+            const { error } = await supabase
+                .from('tasks')
+                .delete()
+                .in('id', ids);
+
+            if (error) {
+                showToast(`Delete failed: ${error.message}`);
+                throw error;
+            }
+        }
+
+        // --- STATE ---
+        let tasks = [];
+        let currentlyEditingId = null;
+        let dataLoaded = false;
+        let initializing = false;
+        let isDirty = false;
+
+        // --- DOM ELEMENTS ---
+        const splashScreen = document.getElementById('splash-screen');
+        const authModal = document.getElementById('auth-modal');
+        const authForm = document.getElementById('auth-form');
+        const authUsername = document.getElementById('auth-username');
+        const authPassword = document.getElementById('auth-password');
+        const authLoginBtn = document.getElementById('auth-login-btn');
+        const authSignupBtn = document.getElementById('auth-signup-btn');
+        const authError = document.getElementById('auth-error');
+        const authErrorMessage = document.getElementById('auth-error-message');
+        const logoutBtn = document.getElementById('logout-btn');
+        const appContainer = document.getElementById('app');
+        const clearDoneBtn = document.getElementById('clear-done-btn');
+        const taskList = document.getElementById('task-list');
+        const addBtn = document.getElementById('add-btn');
+        const fabIcon = document.getElementById('fab-icon');
+        const modal = document.getElementById('modal');
+        const modalContent = document.getElementById('modal-content');
+        const modalTitle = document.getElementById('modal-title');
+        const taskForm = document.getElementById('task-form');
+        const taskName = document.getElementById('task-name');
+        const taskDesc = document.getElementById('task-desc');
+        const taskDue = document.getElementById('task-due');
+        const taskNoDeadline = document.getElementById('task-no-deadline');
+        const taskDone = document.getElementById('task-done');
+        const taskOrder = document.getElementById('task-order');
+        const taskOrderWrap = document.getElementById('task-order-wrap');
+        const subtaskList = document.getElementById('subtask-list');
+        const addSubtaskBtn = document.getElementById('add-subtask');
+        const saveBtn = document.getElementById('save-btn');
+        const deleteBtn = document.getElementById('delete-btn');
+        const cancelBtn = document.getElementById('cancel-btn');
+        const toast = document.getElementById('toast');
+        const toastMessage = document.getElementById('toast-message');
+
+        // --- AUTHENTICATION ---
+        const showAuthError = (message) => {
+            authErrorMessage.textContent = message;
+            authError.classList.remove('hidden');
+        };
+
+        const hideAuthError = () => {
+            authError.classList.add('hidden');
+        };
+
+        const handleAuth = async (isSignUp = false) => {
+            hideAuthError();
+            const username = authUsername.value.trim();
+            const password = authPassword.value;
+            if (!username || !password) {
+                showAuthError('Username and password are required.');
+                return;
+            }
+
+            const email = `${username.toLowerCase()}@${DUMMY_DOMAIN}`;
+            authLoginBtn.disabled = true;
+            authSignupBtn.disabled = true;
+            authLoginBtn.textContent = isSignUp ? 'Signing up...' : 'Logging in...';
+
+            const { data, error } = isSignUp
+                ? await supabase.auth.signUp({ email, password })
+                : await supabase.auth.signInWithPassword({ email, password });
+
+            if (error) {
+                showAuthError(error.message);
+            } else if (isSignUp && !data.session) {
+                showAuthError('Signed up. Check your email to confirm before logging in.');
+            }
+
+            authLoginBtn.disabled = false;
+            authSignupBtn.disabled = false;
+            authLoginBtn.textContent = 'Login';
+        };
+
+        authForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            handleAuth(false);
+        });
+
+        authSignupBtn.addEventListener('click', () => {
+            handleAuth(true);
+        });
+
+        logoutBtn.addEventListener('click', async () => {
+            await supabase.auth.signOut();
+        });
+
+        // --- UTILITY FUNCTIONS ---
+        const pad2 = (n) => String(n).padStart(2, '0');
+
+        function makeTempId() {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+                return window.crypto.randomUUID();
+            }
+            return `task-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        }
+
+        // ISO timestamp -> value for <input type="datetime-local"> (local time)
+        const toLocalInputValue = (iso) => {
+            if (!iso) return '';
+            const d = new Date(iso);
+            if (Number.isNaN(d.getTime())) return '';
+            return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+        };
+
+        // New tasks are due by end of today by default (not "now" -- the
+        // minute-precision input would truncate that to the past and make
+        // every new task instantly overdue).
+        const getDefaultDueDateTime = () => {
+            const d = new Date();
+            d.setHours(23, 59, 0, 0);
+            return toLocalInputValue(d.toISOString());
+        };
+
+        // Full date/time, kept only as the card tooltip.
+        const formatDateTitle = (dateString) => {
+            const date = new Date(dateString);
+            return date.toLocaleString('en-US', {
+                month: 'short', day: 'numeric', year: 'numeric',
+                hour: '2-digit', minute: '2-digit', hour12: true,
+            });
+        };
+
+        // Compact remaining time for a deadline: "2w 3d", "5h 20m", "45m".
+        const formatRemaining = (dueIso) => {
+            const diffMs = new Date(dueIso).getTime() - Date.now();
+            const overdue = diffMs < 0;
+            const absMin = Math.floor(Math.abs(diffMs) / 60000);
+            let text;
+            if (absMin < 1) {
+                text = '<1m';
+            } else if (absMin < 60) {
+                text = `${absMin}m`;
+            } else if (absMin < 60 * 24) {
+                const h = Math.floor(absMin / 60);
+                const m = absMin % 60;
+                text = m ? `${h}h ${m}m` : `${h}h`;
+            } else {
+                const days = Math.floor(absMin / (60 * 24));
+                if (days >= 7) {
+                    const w = Math.floor(days / 7);
+                    const d = days % 7;
+                    text = d ? `${w}w ${d}d` : `${w}w`;
+                } else {
+                    const h = Math.floor((absMin % (60 * 24)) / 60);
+                    text = h ? `${days}d ${h}h` : `${days}d`;
+                }
+            }
+            return { text, overdue };
+        };
+
+        const isOverdue = (task) =>
+            !task.done && task.due && new Date(task.due).getTime() < Date.now();
+
+        // Two groups: deadline tasks first (closest deadline first), then
+        // no-deadline tasks by manual order. Done tasks sort last within
+        // each group.
+        const compareTasks = (a, b) => {
+            const aHasDue = Boolean(a.due);
+            const bHasDue = Boolean(b.due);
+            if (aHasDue !== bHasDue) return aHasDue ? -1 : 1;
+            if (a.done !== b.done) return a.done ? 1 : -1;
+            if (aHasDue) {
+                const diff = new Date(a.due).getTime() - new Date(b.due).getTime();
+                if (diff !== 0) return diff;
+            } else if (a.sortOrder !== b.sortOrder) {
+                return a.sortOrder - b.sortOrder;
+            }
+            return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        };
+
+        // Next manual order value for a new no-deadline task.
+        const nextSortOrder = () => {
+            const existing = tasks.filter(t => !t.due && !t._pendingStatus).map(t => t.sortOrder);
+            return existing.length > 0 ? Math.max(...existing) + 1 : 1;
+        };
+
+        // Order only applies to no-deadline tasks; due only to deadline tasks.
+        const syncDeadlineUI = () => {
+            const noDeadline = taskNoDeadline.checked;
+            taskDue.disabled = noDeadline;
+            taskOrder.disabled = !noDeadline;
+            taskOrderWrap.classList.toggle('opacity-50', !noDeadline);
+        };
+
+        const showToast = (message) => {
+            toastMessage.textContent = message;
+            toast.classList.add('show', 'opacity-100');
+            setTimeout(() => {
+                toast.classList.remove('show', 'opacity-100');
+            }, 3000);
+        };
+
+        const setDirtyState = (dirty) => {
+            isDirty = dirty;
+            if (isDirty) {
+                // Change FAB to spinner (updating logo)
+                fabIcon.classList.add('animate-spin');
+                fabIcon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />`;
+            } else {
+                // Revert FAB to plus
+                fabIcon.classList.remove('animate-spin');
+                fabIcon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />`;
+            }
+        };
+
+        window.addEventListener('beforeunload', (event) => {
+            if (isDirty) {
+                event.preventDefault();
+                event.returnValue = ''; // Included for legacy support
+            }
+        });
+
+        // --- Subtask row helpers ---
+        const createSubtaskRow = (text = '', done = false) => {
+            const row = document.createElement('div');
+            row.className = 'flex gap-2 items-center';
+
+            const doneCheckbox = document.createElement('input');
+            doneCheckbox.type = 'checkbox';
+            doneCheckbox.checked = Boolean(done);
+            doneCheckbox.setAttribute('aria-label', 'Mark subtask done');
+            doneCheckbox.className = 'w-4 h-4 flex-shrink-0 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500 bg-white dark:bg-slate-900';
+
+            const textInput = document.createElement('input');
+            textInput.type = 'text';
+            textInput.placeholder = 'Subtask';
+            textInput.value = text;
+            textInput.className = 'flex-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm';
+
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'text-red-600 hover:underline text-sm';
+            removeBtn.textContent = 'Remove';
+            removeBtn.addEventListener('click', () => row.remove());
+
+            row.appendChild(doneCheckbox);
+            row.appendChild(textInput);
+            row.appendChild(removeBtn);
+
+            return row;
+        };
+
+        const populateSubtaskList = (subtasks) => {
+            subtaskList.innerHTML = '';
+            subtasks.forEach(s => subtaskList.appendChild(createSubtaskRow(s.text, s.done)));
+        };
+
+        addSubtaskBtn.addEventListener('click', () => {
+            subtaskList.appendChild(createSubtaskRow('', false));
+        });
+
+        // --- RENDER FUNCTIONS ---
+        const renderTasks = () => {
+            taskList.innerHTML = '';
+
+            if (!tasks) return;
+
+            const sortedTasks = [...tasks].sort(compareTasks);
+
+            if (sortedTasks.length === 0) {
+                taskList.innerHTML = `<p class="text-center text-slate-500 dark:text-slate-400 py-10">No tasks yet. Click the '+' button to add one!</p>`;
+                return;
+            }
+
+            sortedTasks.forEach((task) => {
+                const overdue = isOverdue(task);
+                const remaining = task.due ? formatRemaining(task.due) : null;
+                const titlePart = task.due ? formatDateTitle(task.due) : 'No deadline';
+
+                const row = document.createElement('div');
+                const pendingClass = task._pendingStatus ? ' tx-pending' : '';
+                row.className = `bg-white dark:bg-slate-800 rounded-xl shadow-md p-4 mb-4 flex flex-col cursor-pointer hover:shadow-lg hover:scale-[1.02] transition-all duration-200${task.done ? ' opacity-75' : ''}${pendingClass}`;
+                row.dataset.id = task.id;
+                row.title = titlePart;
+                if (!task._pendingStatus) {
+                    row.addEventListener('click', () => openModal(task.id));
+                }
+
+                // --- Top line: remaining-time block | name/desc | badge ---
+                const topLine = document.createElement('div');
+                topLine.className = 'flex items-center justify-between w-full';
+
+                const left = document.createElement('div');
+                left.className = 'flex items-center gap-4';
+
+                const dateBlock = document.createElement('div');
+                dateBlock.className = 'text-center w-16 flex-shrink-0';
+                const topEl = document.createElement('div');
+                topEl.className = `text-[10px] font-bold uppercase tracking-wider ${remaining && remaining.overdue ? 'text-red-500 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}`;
+                topEl.textContent = task.due ? (remaining.overdue ? 'Overdue' : 'Due in') : 'No';
+                const bigEl = document.createElement('div');
+                bigEl.className = task.due
+                    ? `font-mono text-base font-bold leading-tight whitespace-nowrap ${remaining.overdue ? 'text-red-600 dark:text-red-400' : 'text-slate-800 dark:text-slate-200'}`
+                    : 'text-lg font-bold leading-tight text-slate-500 dark:text-slate-400';
+                bigEl.textContent = task.due ? remaining.text : 'due';
+                dateBlock.appendChild(topEl);
+                dateBlock.appendChild(bigEl);
+
+                const nameBlock = document.createElement('div');
+                const nameEl = document.createElement('p');
+                nameEl.className = `font-semibold text-slate-900 dark:text-white${task.done ? ' line-through' : ''}`;
+                nameEl.textContent = task.name;
+                nameBlock.appendChild(nameEl);
+                if (task.desc) {
+                    const descEl = document.createElement('p');
+                    descEl.className = 'text-sm text-slate-500 dark:text-slate-400';
+                    descEl.textContent = task.desc;
+                    nameBlock.appendChild(descEl);
+                }
+
+                left.appendChild(dateBlock);
+                left.appendChild(nameBlock);
+
+                const right = document.createElement('div');
+                right.className = 'flex flex-col items-end gap-1 flex-shrink-0';
+                if (!task.due) {
+                    // Manual order badge (only applies to no-deadline tasks).
+                    const badge = document.createElement('span');
+                    badge.className = 'rounded-full px-2 py-1 text-xs font-semibold bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300';
+                    badge.textContent = `#${task.sortOrder}`;
+                    badge.title = 'Order';
+                    right.appendChild(badge);
+                } else if (overdue) {
+                    const overdueEl = document.createElement('span');
+                    overdueEl.className = 'text-xs font-semibold text-red-600 dark:text-red-400';
+                    overdueEl.textContent = 'Overdue';
+                    right.appendChild(overdueEl);
+                }
+
+                topLine.appendChild(left);
+                topLine.appendChild(right);
+                row.appendChild(topLine);
+
+                // --- Subtasks detail section ---
+                if (task.subtasks && task.subtasks.length > 0) {
+                    const doneCount = task.subtasks.filter(s => s.done).length;
+
+                    const detail = document.createElement('div');
+                    detail.className = 'mt-3 pt-2 border-t border-slate-200 dark:border-slate-700 flex items-start';
+
+                    const countBlock = document.createElement('div');
+                    countBlock.className = 'w-16 flex-shrink-0 flex justify-center mr-4 mt-0.5';
+                    if (task.done || doneCount === task.subtasks.length) {
+                        const check = document.createElement('span');
+                        check.className = 'text-green-500 dark:text-green-400 font-bold text-sm';
+                        check.textContent = '✓';
+                        check.title = 'All subtasks done';
+                        countBlock.appendChild(check);
+                    } else {
+                        const count = document.createElement('span');
+                        count.className = 'font-mono text-xs text-slate-500 dark:text-slate-400';
+                        count.textContent = `${doneCount}/${task.subtasks.length}`;
+                        count.title = 'Subtasks done';
+                        countBlock.appendChild(count);
+                    }
+
+                    const subtaskBlock = document.createElement('div');
+                    subtaskBlock.className = 'flex-1 space-y-1';
+                    task.subtasks.forEach((sub) => {
+                        const subRow = document.createElement('div');
+                        subRow.className = 'flex justify-between items-baseline text-xs';
+
+                        const subText = document.createElement('span');
+                        subText.className = sub.done
+                            ? 'text-slate-400 dark:text-slate-500 line-through'
+                            : 'text-slate-600 dark:text-slate-300';
+                        subText.textContent = sub.text;
+
+                        const subMark = document.createElement('span');
+                        subMark.className = sub.done
+                            ? 'font-mono text-green-600 dark:text-green-400'
+                            : 'font-mono text-slate-400 dark:text-slate-500';
+                        subMark.textContent = sub.done ? '✓' : '○';
+
+                        subRow.appendChild(subText);
+                        subRow.appendChild(subMark);
+                        subtaskBlock.appendChild(subRow);
+                    });
+
+                    detail.appendChild(countBlock);
+                    detail.appendChild(subtaskBlock);
+                    row.appendChild(detail);
+                }
+
+                taskList.appendChild(row);
+            });
+        };
+
+        const rerenderApp = () => {
+            renderTasks();
+        };
+
+        // --- MODAL LOGIC ---
+        const openModal = (id = null) => {
+            if (!dataLoaded) {
+                showToast('Data not loaded yet. Please wait and try again.');
+                return;
+            }
+            if (id !== null) {
+                const task = tasks.find(t => t.id === id);
+                if (!task || task._pendingStatus) return;
+                currentlyEditingId = id;
+                modalTitle.textContent = 'Edit Task';
+                taskName.value = task.name || '';
+                taskDesc.value = task.desc || '';
+                taskDone.checked = Boolean(task.done);
+                taskNoDeadline.checked = !task.due;
+                taskDue.value = task.due ? toLocalInputValue(task.due) : '';
+                taskOrder.value = Number.isFinite(task.sortOrder) ? task.sortOrder : nextSortOrder();
+                syncDeadlineUI();
+                populateSubtaskList(task.subtasks && task.subtasks.length > 0
+                    ? task.subtasks
+                    : [{ text: '', done: false }]);
+                deleteBtn.style.display = 'inline-flex';
+            } else {
+                currentlyEditingId = null;
+                modalTitle.textContent = 'Add New Task';
+                taskName.value = '';
+                taskDesc.value = '';
+                taskDone.checked = false;
+                taskNoDeadline.checked = false;
+                taskDue.value = getDefaultDueDateTime();
+                taskOrder.value = nextSortOrder();
+                syncDeadlineUI();
+                populateSubtaskList([{ text: '', done: false }]);
+                deleteBtn.style.display = 'none';
+            }
+            modal.classList.remove('invisible', 'opacity-0');
+            modalContent.classList.remove('scale-95');
+            taskName.focus();
+        };
+
+        const closeModal = () => {
+            modal.classList.add('invisible', 'opacity-0');
+            modalContent.classList.add('scale-95');
+            currentlyEditingId = null;
+        };
+
+        const handleSave = () => {
+            if (!dataLoaded) {
+                showToast('Data not loaded yet. Please wait and try again.');
+                return;
+            }
+
+            // Gather subtasks (skip completely empty rows)
+            const subtasks = [];
+            for (const r of Array.from(subtaskList.children)) {
+                const checkbox = r.querySelector('input[type="checkbox"]');
+                const textInput = r.querySelector('input[type="text"]');
+                const text = textInput ? textInput.value.trim() : '';
+                if (!text) continue;
+                subtasks.push({ text, done: checkbox ? checkbox.checked : false });
+            }
+
+            const name = taskName.value.trim();
+            if (name.length === 0) { showToast('Task name is required.'); return; }
+
+            let dueIso = null;
+            if (!taskNoDeadline.checked) {
+                if (!taskDue.value) { showToast('Due date is required (or check No deadline).'); return; }
+                const dueDate = new Date(taskDue.value);
+                if (Number.isNaN(dueDate.getTime())) { showToast('Invalid due date.'); return; }
+                dueIso = dueDate.toISOString();
+            }
+
+            const editingId = currentlyEditingId;
+            const existing = editingId !== null ? tasks.find(t => t.id === editingId) : null;
+            const parsedOrder = parseInt(taskOrder.value, 10);
+            const sortOrder = dueIso
+                ? (existing ? existing.sortOrder : 0)
+                : (Number.isFinite(parsedOrder) ? parsedOrder : nextSortOrder());
+
+            const taskPayload = {
+                id: existing ? existing.id : makeTempId(),
+                name,
+                desc: taskDesc.value.trim(),
+                due: dueIso,
+                done: taskDone.checked,
+                sortOrder,
+                subtasks,
+                createdAt: existing ? existing.createdAt : new Date().toISOString(),
+            };
+
+            if (!isValidTask(taskPayload)) { showToast('Built task is invalid.'); return; }
+
+            const isEdit = Boolean(existing);
+
+            // --- OPTIMISTIC UPDATE ---
+            if (isEdit) {
+                tasks = tasks.map(t => (t.id === editingId ? { ...taskPayload, _pendingStatus: 'update' } : t));
+            } else {
+                tasks = [...tasks, { ...taskPayload, _pendingStatus: 'create' }];
+            }
+
+            // Immediately update UI and close
+            rerenderApp();
+            closeModal();
+            setDirtyState(true);
+
+            // --- BACKGROUND SYNC ---
+            (async () => {
+                try {
+                    const row = taskToRow(taskPayload);
+                    if (isEdit) {
+                        await updateTask(editingId, row);
+                    } else {
+                        await insertTask(row);
+                    }
+                    // Sync with server to get canonical state
+                    tasks = await fetchTasks();
+                    rerenderApp();
+                } catch (err) {
+                    console.error('Failed to save task:', err);
+                    // Fallback refresh
+                    try { tasks = await fetchTasks(); rerenderApp(); } catch (e) {}
+                } finally {
+                    setDirtyState(false);
+                }
+            })();
+        };
+
+        const handleDelete = () => {
+            if (!dataLoaded) {
+                showToast('Data not loaded yet. Please wait and try again.');
+                return;
+            }
+            const id = currentlyEditingId;
+            if (id === null) return;
+            if (!tasks.some(t => t.id === id)) return;
+
+            // --- OPTIMISTIC UPDATE ---
+            tasks = tasks.map(t => (t.id === id ? { ...t, _pendingStatus: 'delete' } : t));
+
+            rerenderApp();
+            closeModal();
+            setDirtyState(true);
+
+            // --- BACKGROUND SYNC ---
+            (async () => {
+                try {
+                    await deleteTasks([id]);
+                    tasks = await fetchTasks();
+                    rerenderApp();
+                } catch (err) {
+                    console.error('Failed to delete task:', err);
+                    try { tasks = await fetchTasks(); rerenderApp(); } catch (e) {}
+                } finally {
+                    setDirtyState(false);
+                }
+            })();
+        };
+
+        const handleClearDone = () => {
+            if (!dataLoaded) {
+                showToast('Data not loaded yet. Please wait and try again.');
+                return;
+            }
+            const doneIds = tasks.filter(t => t.done && !t._pendingStatus).map(t => t.id);
+            if (doneIds.length === 0) {
+                showToast('No completed tasks to clear.');
+                return;
+            }
+            const idSet = new Set(doneIds);
+
+            // --- OPTIMISTIC UPDATE ---
+            tasks = tasks.map(t => (idSet.has(t.id) ? { ...t, _pendingStatus: 'delete' } : t));
+
+            rerenderApp();
+            setDirtyState(true);
+
+            // --- BACKGROUND SYNC ---
+            (async () => {
+                try {
+                    await deleteTasks(doneIds);
+                    tasks = await fetchTasks();
+                    rerenderApp();
+                } catch (err) {
+                    console.error('Failed to clear done tasks:', err);
+                    try { tasks = await fetchTasks(); rerenderApp(); } catch (e) {}
+                } finally {
+                    setDirtyState(false);
+                }
+            })();
+        };
+
+        // --- EVENT LISTENERS ---
+        addBtn.addEventListener('click', () => openModal());
+        saveBtn.addEventListener('click', handleSave);
+        deleteBtn.addEventListener('click', handleDelete);
+        cancelBtn.addEventListener('click', closeModal);
+        clearDoneBtn.addEventListener('click', handleClearDone);
+        taskForm.addEventListener('submit', (e) => { e.preventDefault(); handleSave(); });
+        taskNoDeadline.addEventListener('change', () => {
+            if (taskNoDeadline.checked) taskDue.value = '';
+            syncDeadlineUI();
+        });
+        taskDue.addEventListener('change', () => {
+            if (taskDue.value) taskNoDeadline.checked = false;
+            syncDeadlineUI();
+        });
+
+        // Track mousedown and mouseup for proper click outside
+        let mouseDownOutside = false;
+        modal.addEventListener('mousedown', (e) => {
+            mouseDownOutside = (e.target === modal);
+        });
+        modal.addEventListener('mouseup', (e) => {
+            if (e.target === modal && mouseDownOutside) {
+                closeModal();
+            }
+        });
+
+        const isTypingTarget = (target) =>
+            target && (
+                target.tagName === 'INPUT' ||
+                target.tagName === 'TEXTAREA' ||
+                target.tagName === 'SELECT' ||
+                target.isContentEditable
+            );
+
+        document.addEventListener('keydown', (e) => {
+            if (appContainer.classList.contains('invisible')) return;
+            const modalOpen = !modal.classList.contains('invisible');
+            if (e.key === 'Escape' && modalOpen) {
+                closeModal();
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && modalOpen) {
+                e.preventDefault();
+                handleSave();
+            } else if (e.key === 'Enter' && modalOpen) {
+                // Let focused buttons handle Enter via their own click.
+                if (e.target && e.target.tagName === 'BUTTON') return;
+                e.preventDefault();
+                handleSave();
+            } else if (!modalOpen && (e.key === 'n' || e.key === '+') && !isTypingTarget(e.target)) {
+                openModal();
+            }
+        });
+
+        // --- INITIALIZATION ---
+        const initializeApp = async () => {
+            // Don't re-initialize if data is already loaded for the current session
+            if (dataLoaded || initializing) {
+                splashScreen.classList.add('hidden');
+                return;
+            }
+            initializing = true;
+
+            taskList.innerHTML = `
+                <div class="flex flex-col items-center justify-center pt-16">
+                    <div class="spinner"></div>
+                    <p class="mt-4 text-slate-500 dark:text-slate-400 font-medium animate-pulse">Loading tasks...</p>
+                </div>`;
+
+            try {
+                tasks = await fetchTasks();
+                dataLoaded = true;
+                rerenderApp();
+            } catch (error) {
+                console.error('Failed to load initial data:', error);
+                taskList.innerHTML = `
+                    <div class="text-center py-10 px-4">
+                        <svg class="mx-auto h-12 w-12 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        <h3 class="mt-2 text-lg font-medium text-slate-800 dark:text-slate-200">Failed to Load Data</h3>
+                        <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Could not retrieve your tasks. Please check your internet connection and reload.</p>
+                    </div>`;
+            } finally {
+                initializing = false;
+                // Fade out splash screen
+                splashScreen.classList.add('opacity-0', 'pointer-events-none');
+                setTimeout(() => splashScreen.classList.add('hidden'), 300);
+            }
+        };
+
+        // Keep "due in ..." labels fresh without a manual reload.
+        setInterval(() => {
+            if (dataLoaded && modal.classList.contains('invisible')) rerenderApp();
+        }, 60000);
+
+        // Handle signed-in / signed-out state.
+        supabase.auth.onAuthStateChange((event, session) => {
+            if (session) {
+                // User is logged in
+                authModal.classList.add('hidden');
+                appContainer.classList.remove('invisible');
+                // Defer so Supabase calls in init don't run inside the auth callback lock.
+                setTimeout(() => { initializeApp(); }, 0);
+            } else {
+                // User is logged out
+                splashScreen.classList.add('hidden');
+                authModal.classList.remove('hidden');
+                appContainer.classList.add('invisible');
+                tasks = [];
+                dataLoaded = false;
+                initializing = false;
+                closeModal();
+                rerenderApp();
+            }
+        });
+    });
+    </script>
+</body>
+</html>
