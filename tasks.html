@@ -169,7 +169,7 @@
 
                         <div class="mb-3">
                             <label for="task-desc" class="block text-sm font-medium text-slate-700 dark:text-slate-200">Description</label>
-                            <input id="task-desc" type="text" class="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Optional details..." />
+                            <textarea id="task-desc" rows="4" class="mt-1 block w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Optional details..."></textarea>
                         </div>
 
                         <div class="mb-3">
@@ -182,15 +182,9 @@
                             </div>
                         </div>
 
-                        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-                            <div class="flex items-center gap-2">
-                                <input id="task-done" type="checkbox" class="w-4 h-4 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500 bg-white dark:bg-slate-900">
-                                <label for="task-done" class="text-sm font-medium text-slate-700 dark:text-slate-200">Done</label>
-                            </div>
-                            <div id="task-order-wrap" class="flex items-center gap-2">
-                                <label for="task-order" class="text-sm font-medium text-slate-700 dark:text-slate-200">Order</label>
-                                <input id="task-order" type="number" min="0" step="1" class="w-24 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50" />
-                            </div>
+                        <div class="mb-3 flex items-center gap-2">
+                            <input id="task-done" type="checkbox" class="w-4 h-4 rounded border-slate-300 dark:border-slate-600 focus:ring-blue-500 bg-white dark:bg-slate-900">
+                            <label for="task-done" class="text-sm font-medium text-slate-700 dark:text-slate-200">Done</label>
                         </div>
                     </form>
                 </div>
@@ -296,12 +290,20 @@
             }
         }
 
+        async function reorderTasksInDb(updates) {
+            const results = await Promise.all(updates.map(u =>
+                supabase.from('tasks').update({ sort_order: u.sortOrder }).eq('id', u.id)));
+            const bad = results.find(r => r.error);
+            if (bad) throw bad.error;
+        }
+
         // --- STATE ---
         let tasks = [];
         let currentlyEditingId = null;
         let dataLoaded = false;
         let initializing = false;
         let isDirty = false;
+        let dragState = null;
 
         // --- DOM ELEMENTS ---
         const splashScreen = document.getElementById('splash-screen');
@@ -328,8 +330,6 @@
         const taskDue = document.getElementById('task-due');
         const taskNoDeadline = document.getElementById('task-no-deadline');
         const taskDone = document.getElementById('task-done');
-        const taskOrder = document.getElementById('task-order');
-        const taskOrderWrap = document.getElementById('task-order-wrap');
         const subtaskList = document.getElementById('subtask-list');
         const addSubtaskBtn = document.getElementById('add-subtask');
         const saveBtn = document.getElementById('save-btn');
@@ -408,15 +408,6 @@
             return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
         };
 
-        // New tasks are due by end of today by default (not "now" -- the
-        // minute-precision input would truncate that to the past and make
-        // every new task instantly overdue).
-        const getDefaultDueDateTime = () => {
-            const d = new Date();
-            d.setHours(23, 59, 0, 0);
-            return toLocalInputValue(d.toISOString());
-        };
-
         // Full date/time, kept only as the card tooltip.
         const formatDateTitle = (dateString) => {
             const date = new Date(dateString);
@@ -474,18 +465,16 @@
             return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
         };
 
-        // Next manual order value for a new no-deadline task.
+        // Next manual order value for a new no-deadline task (appended last,
+        // spaced by 1000 like drag-reorder assignments).
         const nextSortOrder = () => {
             const existing = tasks.filter(t => !t.due && !t._pendingStatus).map(t => t.sortOrder);
-            return existing.length > 0 ? Math.max(...existing) + 1 : 1;
+            return existing.length > 0 ? Math.max(...existing) + 1000 : 1000;
         };
 
-        // Order only applies to no-deadline tasks; due only to deadline tasks.
+        // Due only applies to deadline tasks.
         const syncDeadlineUI = () => {
-            const noDeadline = taskNoDeadline.checked;
-            taskDue.disabled = noDeadline;
-            taskOrder.disabled = !noDeadline;
-            taskOrderWrap.classList.toggle('opacity-50', !noDeadline);
+            taskDue.disabled = taskNoDeadline.checked;
         };
 
         const showToast = (message) => {
@@ -582,25 +571,27 @@
                     row.addEventListener('click', () => openModal(task.id));
                 }
 
-                // --- Top line: remaining-time block | name/desc | badge ---
+                // --- Top line: remaining-time block | name/desc | handle ---
                 const topLine = document.createElement('div');
                 topLine.className = 'flex items-center justify-between w-full';
 
                 const left = document.createElement('div');
                 left.className = 'flex items-center gap-4';
 
+                // Deadline tasks show remaining time; no-deadline tasks
+                // leave this block blank (width kept for alignment).
                 const dateBlock = document.createElement('div');
                 dateBlock.className = 'text-center w-16 flex-shrink-0';
-                const topEl = document.createElement('div');
-                topEl.className = `text-[10px] font-bold uppercase tracking-wider ${remaining && remaining.overdue ? 'text-red-500 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}`;
-                topEl.textContent = task.due ? (remaining.overdue ? 'Overdue' : 'Due in') : 'No';
-                const bigEl = document.createElement('div');
-                bigEl.className = task.due
-                    ? `font-mono text-base font-bold leading-tight whitespace-nowrap ${remaining.overdue ? 'text-red-600 dark:text-red-400' : 'text-slate-800 dark:text-slate-200'}`
-                    : 'text-lg font-bold leading-tight text-slate-500 dark:text-slate-400';
-                bigEl.textContent = task.due ? remaining.text : 'due';
-                dateBlock.appendChild(topEl);
-                dateBlock.appendChild(bigEl);
+                if (task.due) {
+                    const topEl = document.createElement('div');
+                    topEl.className = `text-[10px] font-bold uppercase tracking-wider ${remaining.overdue ? 'text-red-500 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}`;
+                    topEl.textContent = remaining.overdue ? 'Overdue' : 'Due in';
+                    const bigEl = document.createElement('div');
+                    bigEl.className = `font-mono text-base font-bold leading-tight whitespace-nowrap ${remaining.overdue ? 'text-red-600 dark:text-red-400' : 'text-slate-800 dark:text-slate-200'}`;
+                    bigEl.textContent = remaining.text;
+                    dateBlock.appendChild(topEl);
+                    dateBlock.appendChild(bigEl);
+                }
 
                 const nameBlock = document.createElement('div');
                 const nameEl = document.createElement('p');
@@ -609,7 +600,7 @@
                 nameBlock.appendChild(nameEl);
                 if (task.desc) {
                     const descEl = document.createElement('p');
-                    descEl.className = 'text-sm text-slate-500 dark:text-slate-400';
+                    descEl.className = 'text-sm text-slate-500 dark:text-slate-400 whitespace-pre-wrap break-words';
                     descEl.textContent = task.desc;
                     nameBlock.appendChild(descEl);
                 }
@@ -619,14 +610,20 @@
 
                 const right = document.createElement('div');
                 right.className = 'flex flex-col items-end gap-1 flex-shrink-0';
-                if (!task.due) {
-                    // Manual order badge (only applies to no-deadline tasks).
-                    const badge = document.createElement('span');
-                    badge.className = 'rounded-full px-2 py-1 text-xs font-semibold bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300';
-                    badge.textContent = `#${task.sortOrder}`;
-                    badge.title = 'Order';
-                    right.appendChild(badge);
-                } else if (overdue) {
+                if (!task.due && !task.done && !task._pendingStatus) {
+                    // Drag handle (open no-deadline tasks only; deadline
+                    // tasks are ordered by due date, done tasks sort last).
+                    const handle = document.createElement('button');
+                    handle.type = 'button';
+                    handle.setAttribute('aria-label', 'Reorder task');
+                    handle.setAttribute('data-drag-handle', '1');
+                    handle.title = 'Drag to reorder';
+                    handle.className = 'p-1 -mr-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-grab active:cursor-grabbing';
+                    handle.style.touchAction = 'none';
+                    handle.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.8"/><circle cx="15" cy="5" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="19" r="1.8"/><circle cx="15" cy="19" r="1.8"/></svg>`;
+                    attachDragHandle(handle, row, task.id);
+                    right.appendChild(handle);
+                } else if (task.due && overdue) {
                     const overdueEl = document.createElement('span');
                     overdueEl.className = 'text-xs font-semibold text-red-600 dark:text-red-400';
                     overdueEl.textContent = 'Overdue';
@@ -696,6 +693,104 @@
             renderTasks();
         };
 
+        // --- Drag reorder (open no-deadline tasks only) ---
+        // Pointer Events so it works with mouse and touch. The handle's
+        // pointer capture keeps move/up events flowing to it during a drag.
+        let indicatorEl = null;
+        const clearDragIndicator = () => {
+            if (indicatorEl) {
+                indicatorEl.style.boxShadow = '';
+                indicatorEl = null;
+            }
+        };
+
+        const commitReorder = (sourceId, targetId, position) => {
+            const openNoDeadline = tasks
+                .filter(t => !t.due && !t.done && !t._pendingStatus)
+                .sort(compareTasks);
+            const ids = openNoDeadline.map(t => t.id);
+            const from = ids.indexOf(sourceId);
+            if (from < 0) return;
+            ids.splice(from, 1);
+            const targetIndex = ids.indexOf(targetId);
+            if (targetIndex < 0) return;
+            ids.splice(position === 'after' ? targetIndex + 1 : targetIndex, 0, sourceId);
+
+            const orderById = new Map(ids.map((id, i) => [id, (i + 1) * 1000]));
+            const updates = [];
+            ids.forEach(id => {
+                const t = tasks.find(x => x.id === id);
+                if (t && t.sortOrder !== orderById.get(id)) {
+                    updates.push({ id, sortOrder: orderById.get(id) });
+                }
+            });
+            if (updates.length === 0) return;
+
+            // --- OPTIMISTIC UPDATE ---
+            const updatedIds = new Set(updates.map(u => u.id));
+            tasks = tasks.map(t => (updatedIds.has(t.id)
+                ? { ...t, sortOrder: orderById.get(t.id), _pendingStatus: 'update' }
+                : t));
+            rerenderApp();
+            setDirtyState(true);
+
+            // --- BACKGROUND SYNC ---
+            (async () => {
+                try {
+                    await reorderTasksInDb(updates);
+                    tasks = await fetchTasks();
+                    rerenderApp();
+                } catch (err) {
+                    console.error('Failed to reorder tasks:', err);
+                    showToast(`Reorder failed: ${err.message}`);
+                    try { tasks = await fetchTasks(); rerenderApp(); } catch (e) {}
+                } finally {
+                    setDirtyState(false);
+                }
+            })();
+        };
+
+        const attachDragHandle = (handle, cardEl, taskId) => {
+            // A tap/click on the handle must not open the edit modal.
+            handle.addEventListener('click', (e) => { e.stopPropagation(); });
+
+            handle.addEventListener('pointerdown', (e) => {
+                if (e.pointerType === 'mouse' && e.button !== 0) return;
+                dragState = { sourceId: taskId, sourceEl: cardEl, targetId: null, position: null };
+                try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+                cardEl.style.opacity = '0.5';
+                e.preventDefault();
+            });
+
+            handle.addEventListener('pointermove', (e) => {
+                if (!dragState || dragState.sourceId !== taskId) return;
+                clearDragIndicator();
+                const el = document.elementFromPoint(e.clientX, e.clientY);
+                const card = el && el.closest ? el.closest('[data-id]') : null;
+                if (!card || card.dataset.id === taskId) return;
+                const target = tasks.find(t => t.id === card.dataset.id);
+                if (!target || target.due || target.done || target._pendingStatus) return;
+                const rect = card.getBoundingClientRect();
+                const after = e.clientY > rect.top + rect.height / 2;
+                card.style.boxShadow = after ? '0 3px 0 0 #3b82f6' : '0 -3px 0 0 #3b82f6';
+                indicatorEl = card;
+                dragState.targetId = target.id;
+                dragState.position = after ? 'after' : 'before';
+            });
+
+            const endDrag = (e) => {
+                if (!dragState || dragState.sourceId !== taskId) return;
+                const { targetId, position, sourceEl } = dragState;
+                dragState = null;
+                clearDragIndicator();
+                if (sourceEl) sourceEl.style.opacity = '';
+                try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
+                if (targetId) commitReorder(taskId, targetId, position);
+            };
+            handle.addEventListener('pointerup', endDrag);
+            handle.addEventListener('pointercancel', endDrag);
+        };
+
         // --- MODAL LOGIC ---
         const openModal = (id = null) => {
             if (!dataLoaded) {
@@ -712,7 +807,6 @@
                 taskDone.checked = Boolean(task.done);
                 taskNoDeadline.checked = !task.due;
                 taskDue.value = task.due ? toLocalInputValue(task.due) : '';
-                taskOrder.value = Number.isFinite(task.sortOrder) ? task.sortOrder : nextSortOrder();
                 syncDeadlineUI();
                 populateSubtaskList(task.subtasks && task.subtasks.length > 0
                     ? task.subtasks
@@ -724,9 +818,8 @@
                 taskName.value = '';
                 taskDesc.value = '';
                 taskDone.checked = false;
-                taskNoDeadline.checked = false;
-                taskDue.value = getDefaultDueDateTime();
-                taskOrder.value = nextSortOrder();
+                taskNoDeadline.checked = true;
+                taskDue.value = '';
                 syncDeadlineUI();
                 populateSubtaskList([{ text: '', done: false }]);
                 deleteBtn.style.display = 'none';
@@ -771,10 +864,9 @@
 
             const editingId = currentlyEditingId;
             const existing = editingId !== null ? tasks.find(t => t.id === editingId) : null;
-            const parsedOrder = parseInt(taskOrder.value, 10);
-            const sortOrder = dueIso
-                ? (existing ? existing.sortOrder : 0)
-                : (Number.isFinite(parsedOrder) ? parsedOrder : nextSortOrder());
+            // No-deadline order: preserve on edit, append last on create
+            // (reordering is done by dragging cards in the list).
+            const sortOrder = existing ? existing.sortOrder : (dueIso ? 0 : nextSortOrder());
 
             const taskPayload = {
                 id: existing ? existing.id : makeTempId(),
@@ -933,8 +1025,9 @@
                 e.preventDefault();
                 handleSave();
             } else if (e.key === 'Enter' && modalOpen) {
-                // Let focused buttons handle Enter via their own click.
-                if (e.target && e.target.tagName === 'BUTTON') return;
+                // Let focused buttons handle Enter via their own click, and
+                // let the description textarea keep Enter as a newline.
+                if (e.target && (e.target.tagName === 'BUTTON' || e.target.tagName === 'TEXTAREA')) return;
                 e.preventDefault();
                 handleSave();
             } else if (!modalOpen && (e.key === 'n' || e.key === '+') && !isTypingTarget(e.target)) {
@@ -979,9 +1072,10 @@
             }
         };
 
-        // Keep "due in ..." labels fresh without a manual reload.
+        // Keep "due in ..." labels fresh without a manual reload (but not
+        // mid-drag, which would destroy the card being dragged).
         setInterval(() => {
-            if (dataLoaded && modal.classList.contains('invisible')) rerenderApp();
+            if (dataLoaded && modal.classList.contains('invisible') && !dragState) rerenderApp();
         }, 60000);
 
         // Handle signed-in / signed-out state.
